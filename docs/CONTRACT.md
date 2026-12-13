@@ -191,7 +191,10 @@ corruption. All integers are little-endian.
   records (`batch_records`, 1..1023, default 32) are buffered, or once the
   oldest buffered record is T ms old (`batch_ms`, default 1000, 0 = off). The
   T check runs in `gh_store_append` and `gh_store_poll`, so the hub must call
-  `gh_store_poll` from its loop.
+  `gh_store_poll` from its loop. When no new DATA arrives, `gh_store_poll`
+  also writes and fsyncs the last batch's queued COMMIT once it is T ms old,
+  so an idle writer's last batch does not stay UNKNOWN to readers (or turn
+  into RECOVERY after a crash). `gh_store_flush` stays DATA-only.
 - **Durability.** `append` returning 0 means "buffered". A record is durable
   only once a flush has succeeded. `append` returns -1 when the record was
   refused and not buffered (invalid, store already FAILED, or making room

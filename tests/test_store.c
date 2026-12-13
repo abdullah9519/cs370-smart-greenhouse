@@ -262,7 +262,32 @@ static void test_batching_counts(void)
     CHECK_EQ_INT(s.records_committed, 3);
     CHECK_EQ_INT(file_size(seg0), 3 * GH_STORE_DATA_REC_SIZE);
     CHECK(s.last_commit_latency_ns >= 20000000ull); /* oldest waited >= T */
+
+    /* Idle writer: the queued COMMIT alone is flushed by poll after T too,
+     * so a live reader sees the batch as NORMAL without waiting for close. */
+    CHECK_EQ_INT(gh_store_poll(st), 0);
+    gh_store_get_stats(st, &s);
+    CHECK_EQ_INT(s.fsync_file, 1); /* not yet T since the COMMIT was queued */
+    sleep_ms(30);
+    CHECK_EQ_INT(gh_store_poll(st), 0);
+    gh_store_get_stats(st, &s);
+    CHECK_EQ_INT(s.fsync_file, 2);
+    CHECK_EQ_INT(file_size(seg0), 3 * GH_STORE_DATA_REC_SIZE + GH_STORE_COMMIT_REC_SIZE);
+    struct tu_vec a;
+    struct gh_store_scan_stats ss;
+    CHECK_EQ_INT(tu_scan_all(dir, &a, &ss, 0), 0);
+    CHECK(records_ok(&a, 0, 3));
+    CHECK_EQ_INT(ss.commit_unknown, 0);
+    int all_normal = 1;
+    for (size_t k = 0; k < a.n; k++)
+        all_normal &= a.v[k].commit_flags == GH_STORE_COMMIT_NORMAL;
+    CHECK(all_normal);
+    tu_vec_free(&a);
+    CHECK_EQ_INT(gh_store_poll(st), 0); /* nothing buffered: no-op */
+    gh_store_get_stats(st, &s);
+    CHECK_EQ_INT(s.fsync_file, 2);
     CHECK_EQ_INT(gh_store_close(st), 0);
+    CHECK_EQ_INT(file_size(seg0), 3 * GH_STORE_DATA_REC_SIZE + GH_STORE_COMMIT_REC_SIZE);
 }
 
 static void test_rotation_and_commit_join(void)

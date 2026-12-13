@@ -83,7 +83,9 @@ struct gh_store *gh_store_open(const char *dir, const struct gh_store_cfg *cfg);
  *      reopen (recovery) decides. Do not count it as dropped. */
 int gh_store_append(struct gh_store *st, const struct gh_msg *m);
 
-/* Flush if the oldest buffered record is older than batch_ms. 0 or -1. */
+/* Flush if the oldest buffered record is older than batch_ms. Also writes
+ * the queued COMMIT of the last batch once it is batch_ms old, so an idle
+ * writer's last batch gets its commit time on disk. 0 or -1. */
 int gh_store_poll(struct gh_store *st);
 
 /* Write + fsync all buffered DATA now. No-op if none buffered. 0 or -1. */

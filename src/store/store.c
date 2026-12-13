@@ -325,6 +325,7 @@ static int flush_raw(struct gh_store *st)
     /* The queued COMMIT may not fit in this segment; that is fine because
      * every write is preceded by ensure_room(), which rotates first. */
     st->buf_len = st_encode_commit(st->buf, &c);
+    st->buf_first_mono = st_now_mono_ns(); /* age of the COMMIT-only buffer (poll) */
     return 0;
 }
 
@@ -634,9 +635,12 @@ int gh_store_flush(struct gh_store *st)
     return flush_raw(st);
 }
 
+/* True if the buffer (DATA, or only a queued COMMIT) is at least T old.
+ * buf_first_mono is set by the first DATA of a batch, or when flush_raw
+ * queues a COMMIT into an otherwise empty buffer. */
 static int batch_expired(const struct gh_store *st)
 {
-    if (st->buf_records == 0 || st->cfg.batch_ms == 0)
+    if (st->buf_len == 0 || st->cfg.batch_ms == 0)
         return 0;
     return st_now_mono_ns() - st->buf_first_mono >= (uint64_t)st->cfg.batch_ms * 1000000ull;
 }
@@ -683,7 +687,13 @@ int gh_store_poll(struct gh_store *st)
 {
     if (!st || st->stats.failed)
         return -1;
-    return batch_expired(st) ? flush_raw(st) : 0;
+    if (!batch_expired(st))
+        return 0;
+    /* A COMMIT-only buffer was never room-checked (DATA is, in append):
+     * it may need a rotation first, exactly like the final COMMIT at close. */
+    if (st->buf_records == 0 && ensure_room(st, 0) != 0)
+        return -1;
+    return flush_raw(st);
 }
 
 int gh_store_close(struct gh_store *st)
