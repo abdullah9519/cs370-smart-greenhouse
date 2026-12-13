@@ -768,6 +768,84 @@ static void test_corrupt_mid_last_segment(void)
     tu_vec_free(&a);
 }
 
+/* A valid-CRC DATA record whose rec_no does not increase (e.g. a rec_no
+ * reused after an unrecoverable older-segment corruption) is skipped with a
+ * WARN and counted, so the COMMIT join never pairs it with the wrong batch. */
+static void test_rec_no_out_of_order(void)
+{
+    char dir[600], p0[700];
+    new_dir(dir, sizeof dir);
+    unsigned char *snap = NULL;
+    size_t len = 0;
+    CHECK_EQ_INT(build_21(dir, 0, &snap, &len), 0);
+    free(snap);
+    tu_seg_path(p0, sizeof p0, dir, 0);
+    struct gh_msg m = tu_msg(5);
+    uint8_t wire[GH_MSG_WIRE_SIZE];
+    CHECK_EQ_INT(gh_msg_encode(&m, wire), 0);
+    unsigned char rec[GH_STORE_DATA_REC_SIZE];
+    hand_data_record(rec, 5, wire); /* duplicate of rec 5, after rec 20 */
+    CHECK_EQ_INT(tmp_append_file(p0, rec, sizeof rec), 0);
+
+    struct tu_vec a;
+    struct gh_store_scan_stats ss;
+    int warn_before = log_count(" WARN ");
+    CHECK_EQ_INT(tu_scan_all(dir, &a, &ss, 0), 0);
+    CHECK(records_ok(&a, 0, 21));
+    CHECK_EQ_INT(ss.rec_no_out_of_order, 1);
+    CHECK_EQ_INT(ss.commit_unknown, 0);
+    CHECK_EQ_INT(log_count(" WARN "), warn_before + 1);
+    CHECK(log_contains("out-of-order rec_no 5"));
+    tu_vec_free(&a);
+}
+
+/* Last segment holds only a COMMIT (close moved the final COMMIT into a new
+ * segment): recovery must walk back to find the last rec_no and continue. */
+static void test_reopen_commit_only_last(void)
+{
+    char dir[600];
+    new_dir(dir, sizeof dir);
+    struct gh_store_cfg c;
+    gh_store_cfg_default(&c);
+    c.seg_max_bytes = GH_STORE_DATA_REC_SIZE +
+                      30 * (GH_STORE_COMMIT_REC_SIZE + GH_STORE_DATA_REC_SIZE); /* 4176 */
+    c.batch_records = 1;
+    c.batch_ms = 0;
+    struct gh_store *st = gh_store_open(dir, &c);
+    CHECK(st != NULL);
+    if (!st)
+        return;
+    CHECK_EQ_INT(append_range(st, 0, 31), 0);
+    CHECK_EQ_INT(gh_store_close(st), 0);
+    char p1[700];
+    tu_seg_path(p1, sizeof p1, dir, 1);
+    CHECK_EQ_INT(file_size(p1), GH_STORE_COMMIT_REC_SIZE); /* COMMIT only */
+
+    st = gh_store_open(dir, &c);
+    CHECK(st != NULL);
+    if (!st)
+        return;
+    struct gh_store_stats s;
+    gh_store_get_stats(st, &s);
+    CHECK_EQ_INT(s.next_rec_no, 31);
+    CHECK_EQ_INT(s.recovered_bytes_discarded, 0);
+    CHECK(s.recovery_have_last && s.recovery_last_rec_no == 30);
+    CHECK_EQ_INT(s.cur_seg_no, 1);
+    CHECK_EQ_INT(append_range(st, 31, 41), 0);
+    CHECK_EQ_INT(gh_store_close(st), 0);
+
+    struct tu_vec a;
+    struct gh_store_scan_stats ss;
+    CHECK_EQ_INT(tu_scan_all(dir, &a, &ss, 0), 0);
+    CHECK(records_ok(&a, 0, 41));
+    int all_normal = 1;
+    for (size_t k = 0; k < a.n; k++)
+        all_normal &= a.v[k].commit_flags == GH_STORE_COMMIT_NORMAL;
+    CHECK(all_normal); /* no RECOVERY COMMIT was needed */
+    CHECK_EQ_INT(ss.commit_unknown + ss.rec_no_out_of_order + ss.corrupt_records, 0);
+    tu_vec_free(&a);
+}
+
 /* Retention racing a reader: a segment that was listed but is gone when the
  * scan reaches it is skipped silently (counted, no WARN). The callback
  * deletes a later listed segment while the scan is still in segment 0. */
@@ -1007,6 +1085,8 @@ int main(void)
     RUN(test_garbage_appended);
     RUN(test_corrupt_older_segment);
     RUN(test_corrupt_mid_last_segment);
+    RUN(test_rec_no_out_of_order);
+    RUN(test_reopen_commit_only_last);
     RUN(test_scan_segment_vanishes);
     RUN(test_failed_state_write_fault);
     RUN(test_failed_state_fsync_fault);

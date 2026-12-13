@@ -271,6 +271,10 @@ exception to "every segment ends on a record boundary" (invariant 2).
   only ever a tail: WARN log, `corrupt_records` += regions, and the reader
   resyncs at the next valid record, so every intact record is still
   yielded.
+- **rec_no order.** DATA records must arrive with strictly increasing
+  `rec_no`. A valid record whose `rec_no` is not greater than the previous
+  one is skipped: WARN log, `rec_no_out_of_order` counter. This keeps a
+  reused rec_no from being joined to the wrong COMMIT.
 - **Retention race.** A listed segment that is gone when the scan reaches it
   (`ENOENT`) was deleted by retention. It is skipped silently and counted in
   `segments_vanished`.
@@ -300,6 +304,8 @@ The tests cover:
 - corruption in the middle of the last segment (reader WARN, recovery seals
   instead of truncating, no rec_no reuse);
 - recovery that must rotate to fit its RECOVERY COMMIT (old segment fsynced);
+- reopen when the last segment holds only a COMMIT (walk-back);
+- a duplicate rec_no skipped by readers;
 - parent directory fsync on store creation;
 - a segment vanishing mid-scan;
 - the FAILED state, using injected write and fsync faults;

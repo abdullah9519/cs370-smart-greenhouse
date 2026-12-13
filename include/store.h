@@ -120,6 +120,7 @@ struct gh_store_scan_stats {
     uint64_t tail_incomplete;   /* last segment ended mid-record (DEBUG)     */
     uint64_t corrupt_records;   /* bad record in a non-last segment (WARN)   */
     uint64_t segments_vanished; /* listed, then ENOENT (retention)           */
+    uint64_t rec_no_out_of_order; /* DATA with rec_no <= previous; skipped (WARN) */
 };
 
 /* Return nonzero to stop the scan early. */

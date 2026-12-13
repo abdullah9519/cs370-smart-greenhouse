@@ -33,6 +33,8 @@ struct scan_ctx {
     struct gh_store_rec *ring;
     unsigned cap, head, count;
     uint64_t seg_no;
+    bool have_last;   /* a DATA record has been accepted */
+    uint64_t last_rec; /* rec_no of the last accepted DATA record */
 };
 
 /* 1 if the user callback asked to stop. */
@@ -59,9 +61,17 @@ static void pop(struct scan_ctx *sc)
 
 static int on_record(const struct st_rec *r, size_t off, void *ctx)
 {
-    (void)off;
     struct scan_ctx *sc = ctx;
     if (r->kind == ST_KIND_DATA) {
+        /* rec_no must strictly increase; the FIFO join depends on it. */
+        if (sc->have_last && r->rec_no <= sc->last_rec) {
+            sc->ss->rec_no_out_of_order++;
+            LOG_WARN("store scan: seg %" PRIu64 " offset %zu: out-of-order rec_no %" PRIu64
+                     " after %" PRIu64 "; skipped", sc->seg_no, off, r->rec_no, sc->last_rec);
+            return 0;
+        }
+        sc->have_last = true;
+        sc->last_rec = r->rec_no;
         if (sc->count == sc->cap) {
             struct gh_store_rec old = *front(sc);
             pop(sc);
