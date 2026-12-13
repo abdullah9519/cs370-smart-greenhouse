@@ -14,12 +14,14 @@
  * segment except the last was fsynced before its successor existed, so a bad
  * tail there is also corruption (WARN). A bad/incomplete tail in the last
  * listed segment is a write in progress (DEBUG). A listed segment that is
- * gone (ENOENT) was removed by retention and is skipped silently. */
+ * gone (ENOENT) is skipped and counted; silently if every older listed
+ * segment is gone too (retention), with a WARN otherwise. */
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "log.h"
@@ -145,8 +147,21 @@ int gh_store_scan(const char *dir, const struct gh_store_scan_opts *opts, gh_sto
         uint8_t *buf;
         size_t len;
         int rr = st_read_segment(dirfd, segs[i], &buf, &len);
-        if (rr == 1) { /* deleted by retention after listing */
+        if (rr == 1) { /* gone since listing */
             ss.segments_vanished++;
+            /* Retention deletes oldest-first, so if any older listed segment
+             * still exists, retention cannot explain this gap. */
+            for (size_t j = 0; j < i; j++) {
+                char older[32];
+                struct stat sb;
+                st_seg_name(older, sizeof older, segs[j]);
+                if (fstatat(dirfd, older, &sb, 0) == 0) {
+                    LOG_WARN("store scan: seg %" PRIu64 " vanished but older seg %" PRIu64
+                             " still exists (not retention); its records are missing",
+                             segs[i], segs[j]);
+                    break;
+                }
+            }
             continue;
         }
         if (rr != 0) {

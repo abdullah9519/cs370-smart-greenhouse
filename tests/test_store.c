@@ -871,11 +871,14 @@ static void test_reopen_commit_only_last(void)
     tu_vec_free(&a);
 }
 
-/* Retention racing a reader: a segment that was listed but is gone when the
- * scan reaches it is skipped silently (counted, no WARN). The callback
- * deletes a later listed segment while the scan is still in segment 0. */
+/* Segments vanishing mid-scan. The callback deletes victims (in order) on
+ * the first record, i.e. while the scan is still in segment 0 (already read
+ * into memory). Retention deletes oldest-first, so a vanished segment with
+ * an older one still present is not retention: WARN. Deleting 0, 1, 2 in
+ * order is exactly what retention does: silent. */
 struct vanish_ctx {
-    char victim[700];
+    char victim[3][700];
+    int nvictims;
     int deleted;
     struct tu_vec v;
 };
@@ -885,10 +888,42 @@ static int vanish_cb(const struct gh_store_rec *r, void *ctx)
     struct vanish_ctx *vc = ctx;
     if (!vc->deleted) {
         vc->deleted = 1;
-        if (unlink(vc->victim) != 0)
-            perror("unlink victim");
+        for (int i = 0; i < vc->nvictims; i++)
+            if (unlink(vc->victim[i]) != 0)
+                perror("unlink victim");
     }
     return tu_collect(r, &vc->v);
+}
+
+static void test_scan_retention_order_silent(void)
+{
+    char dir[600];
+    new_dir(dir, sizeof dir);
+    struct gh_store_cfg c;
+    gh_store_cfg_default(&c);
+    c.seg_max_bytes = 4096;
+    c.batch_records = 7;
+    c.batch_ms = 0;
+    struct gh_store *st = gh_store_open(dir, &c);
+    CHECK(st != NULL);
+    if (!st)
+        return;
+    CHECK_EQ_INT(append_range(st, 0, 200), 0);
+    CHECK_EQ_INT(gh_store_close(st), 0);
+    CHECK(tu_count_segments(dir) >= 4);
+
+    struct vanish_ctx vc;
+    memset(&vc, 0, sizeof vc);
+    vc.nvictims = 3;
+    for (int i = 0; i < 3; i++)
+        tu_seg_path(vc.victim[i], sizeof vc.victim[i], dir, (uint64_t)i);
+    int warn_before = log_count(" WARN ");
+    struct gh_store_scan_stats ss;
+    CHECK_EQ_INT(gh_store_scan(dir, NULL, vanish_cb, &vc, &ss), 0);
+    CHECK_EQ_INT(ss.segments_vanished, 2); /* segs 1 and 2; seg 0 was already read */
+    CHECK_EQ_INT(log_count(" WARN "), warn_before);
+    CHECK(vc.v.n > 0 && vc.v.v[vc.v.n - 1].rec_no == 199);
+    tu_vec_free(&vc.v);
 }
 
 static void test_scan_segment_vanishes(void)
@@ -910,7 +945,8 @@ static void test_scan_segment_vanishes(void)
 
     struct vanish_ctx vc;
     memset(&vc, 0, sizeof vc);
-    tu_seg_path(vc.victim, sizeof vc.victim, dir, 2);
+    vc.nvictims = 1;
+    tu_seg_path(vc.victim[0], sizeof vc.victim[0], dir, 2);
     int warn_before = log_count(" WARN ");
     int err_before = log_count(" ERROR ");
     struct gh_store_scan_stats ss;
@@ -918,7 +954,9 @@ static void test_scan_segment_vanishes(void)
     CHECK(vc.deleted);
     CHECK_EQ_INT(ss.segments_vanished, 1);
     CHECK_EQ_INT(ss.corrupt_records, 0);
-    CHECK_EQ_INT(log_count(" WARN "), warn_before);
+    /* seg 2 gone while segs 0 and 1 remain: not retention, so WARN. */
+    CHECK_EQ_INT(log_count(" WARN "), warn_before + 1);
+    CHECK(log_contains("not retention"));
     CHECK_EQ_INT(log_count(" ERROR "), err_before);
     int valid = 1;
     size_t gaps = 0;
@@ -1113,6 +1151,7 @@ int main(void)
     RUN(test_rec_no_out_of_order);
     RUN(test_reopen_commit_only_last);
     RUN(test_scan_segment_vanishes);
+    RUN(test_scan_retention_order_silent);
     RUN(test_failed_state_write_fault);
     RUN(test_failed_state_fsync_fault);
     RUN(test_parent_dir_fsync);

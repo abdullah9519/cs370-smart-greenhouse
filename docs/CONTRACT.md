@@ -279,8 +279,10 @@ exception to "every segment ends on a record boundary" (invariant 2).
   one is skipped: WARN log, `rec_no_out_of_order` counter. This keeps a
   reused rec_no from being joined to the wrong COMMIT.
 - **Retention race.** A listed segment that is gone when the scan reaches it
-  (`ENOENT`) was deleted by retention. It is skipped silently and counted in
-  `segments_vanished`.
+  (`ENOENT`) is skipped and counted in `segments_vanished`. Retention deletes
+  oldest-first, so if every older listed segment is also gone, this is
+  retention and it is silent. If an older listed segment still exists,
+  retention cannot explain the gap: WARN log.
 - **COMMIT join.** DATA records wait in a FIFO until their COMMIT arrives.
   The FIFO carries over across segments, because a COMMIT can land at the
   start of the next one.
