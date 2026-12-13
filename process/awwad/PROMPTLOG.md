@@ -636,3 +636,282 @@ protects each invariant in CONTRACT.md §5.
   assertions in `test_garbage_appended` (commit `44a6442`).
 - The mutation copies lived only in the scratchpad. Nothing from them is in the repo.
   The mutation commands are recorded only in this session's transcript.
+
+---
+
+## Episode 6 — Adversarial review of my store, and my triage (includes rejected findings)
+
+### Context
+M3. The store (`src/store/`, commits `63798af..6901562`) was complete and passing its
+tests. I asked for an adversarial review in a fresh context (`/clear` first, so the
+reviewer had not written the code). The session started in plan mode, so the review
+was read-only and the findings went into the plan file. I triaged the findings myself,
+and the same session then carried out the fixes.
+- Baseline before any change: `make test` passed, `3/3 tests passed, 254/254 checks
+  passed` for `test_store_crash`, and `== all 6 test binaries passed`.
+- Session date: 2026-12-12.
+- The review ran from code reading only. It built and ran nothing.
+
+### What I asked
+The review prompt:
+> Adversarially review src/store/ and its tests (commits 63798af..6901562). You did
+> not write this code. Find: bugs, unchecked errors, fd/memory leaks, integer
+> overflow, races between writer and live readers, crash-consistency gaps vs
+> docs/CONTRACT.md §5, and invariants the tests don't actually exercise. Rank by
+> severity with file:line. Do not edit anything.
+
+My triage, given when I rejected the agent's first ExitPlanMode (verbatim):
+> Triage decisions (mine). Write failing tests first, then fix.FIX:- H1: rotate() must fsync the current segment before closing it whenever it has  unsynced bytes (covers the recovery path). Test: fill last segment, reopen with an  uncovered batch so recovery rotates; verify the old segment was fsynced (fsync  counter / fault hook) and both segments parse clean.- M3: gh_store_append returns 0 = buffered, -1 = refused (not buffered),  -2 = accepted but the store then FAILED. Update store.h docs and the FAILED tests.- M5: fsync the parent directory after mkdir of the store dir.- M1 + M6: shared helper: after a BAD record, search forward for any valid record.  If one exists it is corruption, not a tear: recovery does NOT truncate, logs ERROR  "mid-segment corruption at offset X", seals that segment and rotates to a new one;  the reader logs WARN, counts corrupt_records. Only a bad record with nothing valid  after it is a torn tail. Test: flip a byte early in the last segment, reopen, all  records after the flip are still readable, no rec_no reuse.- M2 (partial): readers verify rec_no strictly increases; a violation is WARN +  counted, record skipped. Do NOT redesign walk-back; add a test with a last segment  holding only a COMMIT that reopens and continues rec_no correctly.- L1: poll flushes a COMMIT-only buffer after batch_ms.- L2, L6: save errno first; use log_errno on every recovery error path.- L5: log clock_gettime failure.- L3: a vanished segment that is not at the head of the listing is WARN.- L4: apply retention at open.- Nit: t_to_ns == 0 means no upper bound.- Test gaps 4 (torn tail on seg > 0), 5 (fix the comment/check contradiction), and  8 (live reader checks t_commit_ns >= t_append_ns for NORMAL records).DOCUMENT ONLY (in CONTRACT.md §5 crash table + a "Known limitations" list):- H2: after an fsync failure, close+reopen can certify page-cache data that never  reached disk (Linux errseq behavior). Not fixed: needs a persistent marker; only  reachable via test hook in our sim build.- M2 walk-back after mid-file corruption in an older segment.- Gap 9: power loss cannot be modeled by kill -9; covered only by truncation tests.REJECT:- M4: not reachable. Only gh_hub opens the store and gh_hub never forks; the  supervisor fork+execs and never opens the store. Add that as a rule in CONTRACT.md.- Other nits (11-digit segment names, pending_cap wrap, seg_max x max_segments): no  action.Run make clean && make && make test && make asan && make memcheck, paste real output.Separate small commits per fix ("M3: store: ..."). No push.
+
+(The run-together line breaks are as the tool recorded them.)
+
+After the auto-mode block described below:
+> Don't use Python/sed scripts to rewrite source files. Make every code change with
+> the Edit tool, one focused edit at a time, so each diff is reviewable. Continue with
+> commit 1 (L2, L5, L6) and then the rest of the approved plan in order.
+
+### What the agent did
+1. **Review (read-only).** Read every file in `src/store/`, `include/store.h`,
+   `tests/test_store.c`, `tests/test_store_crash.c`, `tests/store_testutil.h`, and
+   CONTRACT.md §5. Wrote ranked findings to the plan file. In brief (the reviewer's
+   own words, shortened):
+   - **H1** `store.c:408` → `rotate` (`store.c:214`): "A recovery-time rotation
+     closes a segment that was never fsynced (breaks inv. 3)."
+   - **H2** `store.c:398-412`: "Recovery after an fsync failure certifies data that
+     may not be on disk." The reopen's fresh fd does not see the old errseq error.
+   - **M1** `store.c:343-356`: "One bad record anywhere in the last segment truncates
+     every valid, fsynced record after it," and those rec_nos get reused.
+   - **M2** `store.c:359-372`: "Walk-back after corruption in an older segment
+     produces duplicate rec_nos (breaks inv. 4)."
+   - **M3** `store.c:561-568`: "`gh_store_append` returns -1 for a record it has
+     already accepted."
+   - **M4** `store.c:478-484`: "The writer lock leaks into forked children" (flock
+     belongs to the open file description; O_CLOEXEC acts only on exec).
+   - **M5** `store.c:467`: "The new store directory is never made durable in its
+     parent."
+   - **M6** `store_scan.c:150-154`: "The last-segment reader downgrades real
+     corruption to DEBUG."
+   - **L1** an idle writer's queued COMMIT waits indefinitely. **L2** recovery error
+     paths skip `log_errno`, and a walk-back ENOENT is silent. **L3** a vanished
+     segment in the middle is treated as retention. **L4** no retention at open.
+     **L5** `clock_gettime` failure is silent. **L6** `snprintf` before
+     `set_failed`→`log_errno` can clobber errno.
+   - **Test gaps 1-9**, including: no test of recovery that rotates, of walk-back,
+     of mid-last-segment corruption, or of a torn tail outside seg 0. Gap 5: kill -9
+     "never reaches retention. `test_store_crash.c:163-164` says retention happens,
+     but `max_segments=1000` … and `verify(&a,1,0)` … *requires* rec_no to be
+     contiguous from 0." Gap 9: kill -9 cannot model power loss.
+2. **Plan.** After my triage, rewrote the plan into 12 commits, with a failing test
+   first for each fix. I approved it.
+3. **Auto mode blocked the first edit.** For commit 1 the agent ran one Bash call. It
+   used a `python3` heredoc doing `str.replace` rewrites of `src/store/store.c` and
+   `src/store/store_format.c`, then `make clean` and the suite. The auto-mode
+   classifier denied it as "[Destructive or Unwanted Actions]". No file changed. The
+   agent did not route around the block and ended its turn. I then told it to make
+   every change with the Edit tool, one focused edit at a time. It saved that as a
+   memory (`edit-tool-only`) and continued.
+4. **Implementation.** It made every source change with Edit. It wrote a scratchpad
+   script that runs `make clean`, `all`, `test`, `asan`, `memcheck` in turn and stops
+   at the first failure. For each fix it added the test, ran it and recorded the
+   failure, fixed the code (plus `store.h` / CONTRACT.md §5 where needed), ran the
+   full suite, and committed.
+
+### Evidence (verbatim)
+The auto-mode denial (first line of the tool result):
+```
+Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Destructive or Unwanted Actions].
+```
+
+Baseline kill -9 output before the change, which confirmed gap 5 (about 4.9k records
+of 8 KiB segments is about 57 segments, far below the cap of 1000):
+```
+    iter 19: killed after  25 ms,   4883 records, clean tail
+    0/20 iterations needed tail truncation; RECOVERY commits present: yes
+```
+
+Failing test output before each fix, and the commit after it:
+
+**L2, L5, L6** — not injectable, so no failing test. Full suite passed. Commit `98c08db`.
+
+**H1** — fsync before rotating away (commit `4530b39`):
+```
+  FAIL tests/test_store.c:426: s.fsync_file == 1, want 2
+test_store
+  FAIL test_recovery_rotates
+  13/14 tests passed, 540/541 checks passed
+```
+
+**M5** — parent-directory fsync (commit `48e88cc`):
+```
+  FAIL tests/test_store.c:225: s.fsync_dir == 1, want 2
+  FAIL tests/test_store.c:878: log_contains("fsync(parent of")
+test_store
+  FAIL test_batching_counts
+  FAIL test_parent_dir_fsync
+  13/15 tests passed, 546/548 checks passed
+```
+
+**M3** — append returns -2 (commit `40eddc4`):
+```
+  FAIL tests/test_store.c:803: failed_rc == -1, want -2
+  FAIL tests/test_store.c:803: failed_rc == -1, want -2
+test_store
+  FAIL test_failed_state_write_fault
+  FAIL test_failed_state_fsync_fault
+  13/15 tests passed, 548/550 checks passed
+```
+
+**M1 + M6** — resync past mid-segment corruption (commit `151de67`). One flipped
+byte in rec 3 of the last segment. Recovery discarded 1848 bytes of committed records
+(`file_size` 2136 → 328) and restarted at rec_no 3, which reuses rec_nos 3..20:
+```
+  FAIL tests/test_store.c:701: a.n == 165, want 199
+  FAIL tests/test_store.c:731: log_count(" WARN ") == 138, want 139
+  FAIL tests/test_store.c:732: ss.corrupt_records == 0, want 1
+  FAIL tests/test_store.c:733: ss.tail_incomplete == 1, want 0
+  FAIL tests/test_store.c:734: a.n == 3, want 20
+  FAIL tests/test_store.c:748: s.recovered_bytes_discarded == 1848, want 0
+  FAIL tests/test_store.c:749: s.recovery_corrupt_regions == 0, want 1
+  FAIL tests/test_store.c:750: s.cur_seg_no == 0, want 1
+  FAIL tests/test_store.c:751: s.next_rec_no == 3, want 21
+  FAIL tests/test_store.c:752: log_contains("mid-segment corruption at offset 288")
+  FAIL tests/test_store.c:753: file_size(p0) == 328, want 2136
+  FAIL tests/test_store.c:758: a.n == 8, want 25
+  FAIL tests/test_store.c:759: ss.corrupt_records == 0, want 1
+  FAIL tests/test_store.c:767: ok
+test_store
+  FAIL test_corrupt_older_segment
+  FAIL test_corrupt_mid_last_segment
+  14/16 tests passed, 560/574 checks passed
+```
+
+**M2 (partial)** — readers reject a non-increasing rec_no (commit `81cc4f2`). The
+commit-only walk-back test (`test_reopen_commit_only_last`) passed on its first run;
+it adds coverage only.
+```
+  FAIL tests/test_store.c:794: records_ok(&a, 0, 21)
+  FAIL tests/test_store.c:795: ss.rec_no_out_of_order == 0, want 1
+  FAIL tests/test_store.c:796: ss.commit_unknown == 1, want 0
+  FAIL tests/test_store.c:797: log_count(" WARN ") == 140, want 141
+  FAIL tests/test_store.c:798: log_contains("out-of-order rec_no 5")
+test_store
+  FAIL test_rec_no_out_of_order
+  17/18 tests passed, 593/598 checks passed
+```
+
+**L1** — poll flushes a COMMIT-only buffer (commit `61d8dfd`):
+```
+  FAIL tests/test_store.c:274: s.fsync_file == 1, want 2
+  FAIL tests/test_store.c:275: file_size(seg0) == 288, want 328
+  FAIL tests/test_store.c:280: ss.commit_unknown == 3, want 0
+  FAIL tests/test_store.c:284: all_normal
+  FAIL tests/test_store.c:288: s.fsync_file == 1, want 2
+test_store
+  FAIL test_batching_counts
+  17/18 tests passed, 605/610 checks passed
+```
+
+**L3** — WARN for a vanished non-head segment (commit `1d13d82`). The in-order case
+(`test_scan_retention_order_silent`) passed on its first run; it guards against
+false WARNs.
+```
+  FAIL tests/test_store.c:958: log_count(" WARN ") == 141, want 142
+  FAIL tests/test_store.c:959: log_contains("not retention")
+test_store
+  FAIL test_scan_segment_vanishes
+  18/19 tests passed, 617/619 checks passed
+```
+
+**L4** — retention at open (commit `2dd0a75`):
+```
+  FAIL tests/test_store.c:538: tu_count_segments(dir) <= 2
+  FAIL tests/test_store.c:539: s.segments_deleted > 0
+  FAIL tests/test_store.c:549: first > 0
+test_store
+  FAIL test_retention_at_open
+  19/20 tests passed, 629/632 checks passed
+```
+
+**Nit: `t_to_ns == 0` means no upper bound** (commit `9ab0a39`):
+```
+  FAIL tests/test_store.c:209: records_ok(&a, 10, 90)
+test_store
+  FAIL test_round_trip
+  19/20 tests passed, 633/634 checks passed
+```
+
+**Test gaps 4, 5, 8** — tests only (commit `a23ca1e`). Gap 4
+(`test_torn_every_offset_rotated`) passed on its first run. Gap 5: after the change,
+retention moves the head on every kill -9 iteration:
+```
+    iter  0: killed after  14 ms, rec    342..   441, clean tail
+    ...
+    iter 19: killed after 107 ms, rec   4940..  5051, clean tail
+    0/20 iterations needed tail truncation; RECOVERY commits present: yes
+  ok   test_kill9_loop
+```
+
+**DOCUMENT ONLY, and the M4 rule** (commit `2ac095e`). Where they now live in
+`docs/CONTRACT.md` (from `grep -n`):
+```
+158:- **Single-writer rule.** Only `gh_hub` opens the store for writing, and
+259:| `fsync` failed (FAILED state), then close + reopen | the failed batch may be in the page cache but not on disk | **known limitation:** recovery reads it back through the page cache and covers it with a RECOVERY COMMIT, which may certify data that never reached disk (see Known limitations) |
+271:### Known limitations
+274:1. **Recovery after a failed fsync can over-certify.** On Linux, a failed
+```
+- The single-writer rule (M4) is in §5 "Files", under the `LOCK` bullet.
+- H2 is in the §5 crash-consistency table, and is item 1 of "Known limitations".
+- The M2 walk-back remainder is item 2, and gap 9 is item 3.
+
+Final full-suite run after the last commit:
+```
+== make clean: rc=0
+== make all: rc=0
+== make test: rc=0
+== build/tests/test_store
+== build/tests/test_store_crash
+== all 6 test binaries passed
+== make asan: rc=0
+== build/asan/tests/test_store (asan+ubsan)
+== build/asan/tests/test_store_crash (asan+ubsan)
+== all 6 asan test binaries passed
+== make memcheck: rc=0
+== valgrind build/tests/test_store
+== valgrind build/tests/test_store_crash
+== all 6 test binaries clean under valgrind
+== SUITE OK
+```
+The test counts at that point were `test_store: 21/21 tests passed, 645/645 checks
+passed` and `test_store_crash: 3/3 tests passed, 681/681 checks passed`.
+
+### My judgment
+[NOT RECORDED — Awwad]
+
+### What changed
+Twelve commits, `98c08db..2ac095e`, all on `main` and not pushed:
+
+| Commit | Item |
+|---|---|
+| `98c08db` | L2, L5, L6: errno saved before logging; `log_errno` on recovery paths; clock failure logged once |
+| `4530b39` | H1: `rotate()` fsyncs an unsynced segment first; recovery marks the inherited segment unsynced |
+| `48e88cc` | M5: parent directory fsynced after `mkdir` |
+| `40eddc4` | M3: `gh_store_append` returns -2 for accepted-then-FAILED |
+| `151de67` | M1 + M6: resyncing `st_scan_buf`; recovery seals instead of truncating; reader WARN |
+| `81cc4f2` | M2 (partial): `rec_no_out_of_order`; commit-only walk-back test |
+| `61d8dfd` | L1: poll flushes the COMMIT-only buffer |
+| `1d13d82` | L3: WARN on a non-head vanished segment |
+| `2dd0a75` | L4: retention at open |
+| `9ab0a39` | Nit: `t_to_ns == 0` is unbounded |
+| `a23ca1e` | Test gaps 4, 5, 8 |
+| `2ac095e` | CONTRACT: Known limitations (H2, M2 walk-back, gap 9), single-writer rule (M4) |
+
+- **Rejected:** M4 (not reachable under the single-writer rule), and the nits about
+  11-digit segment names, `pending_cap` wrap, and `seg_max × max_segments`. No code
+  changed for any of them.
+- **New public fields:** `gh_store_stats.recovery_corrupt_regions` and
+  `gh_store_scan_stats.rec_no_out_of_order`.
+- **Contract:** nine of these commits change CONTRACT.md §5. They need Abdullah's
+  agreement under the CLAUDE.md contract rule. [NOT RECORDED: whether he has agreed.]
+- The review findings and the plan are in the plan file under `~/.claude/plans/`,
+  outside the repo. The raw session transcript is [NOT RECORDED] in `transcripts/`
+  as of this entry.
