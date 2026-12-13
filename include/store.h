@@ -54,6 +54,8 @@ struct gh_store_stats {
     uint64_t max_commit_latency_ns;
     /* recovery performed by gh_store_open */
     uint64_t recovered_bytes_discarded;
+    uint64_t recovery_corrupt_regions; /* mid-segment corruption found in the
+                                        * last segment (sealed, not truncated) */
     bool recovery_have_last;
     uint64_t recovery_last_rec_no;
     uint64_t recovery_last_seq;

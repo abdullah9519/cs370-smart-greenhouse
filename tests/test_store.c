@@ -698,10 +698,74 @@ static void test_corrupt_older_segment(void)
     CHECK(valid);
     CHECK(increasing);
     CHECK(a.n >= 5 && a.v[4].rec_no == 4 && a.v[5].rec_no > 5); /* gap after rec 4 */
+    CHECK_EQ_INT(a.n, 199); /* resync: only rec 5 is lost */
     CHECK(a.v[a.n - 1].rec_no == 199);
     tu_vec_free(&a);
     CHECK(log_contains("WARN  test_store["));
     CHECK(log_contains("corrupt record at offset 480"));
+}
+
+/* A bad record in the middle of the LAST segment, with valid records after
+ * it, is corruption, not a torn tail: readers WARN and resync; recovery
+ * must not truncate (that would destroy fsynced records and reuse their
+ * rec_nos), but seal the segment and continue in a new one. */
+static void test_corrupt_mid_last_segment(void)
+{
+    char dir[600], p0[700];
+    new_dir(dir, sizeof dir);
+    unsigned char *snap = NULL;
+    size_t len = 0;
+    CHECK_EQ_INT(build_21(dir, 0, &snap, &len), 0); /* closed: all committed */
+    if (!snap)
+        return;
+    tu_seg_path(p0, sizeof p0, dir, 0);
+    snap[3 * GH_STORE_DATA_REC_SIZE + 40] ^= 0x10; /* inside rec 3's payload */
+    CHECK_EQ_INT(tmp_write_file(p0, snap, len), 0);
+    free(snap);
+
+    /* Reader before recovery: WARN (not DEBUG), everything after rec 3. */
+    struct tu_vec a;
+    struct gh_store_scan_stats ss;
+    int warn_before = log_count(" WARN ");
+    CHECK_EQ_INT(tu_scan_all(dir, &a, &ss, 0), 0);
+    CHECK_EQ_INT(log_count(" WARN "), warn_before + 1);
+    CHECK_EQ_INT(ss.corrupt_records, 1);
+    CHECK_EQ_INT(ss.tail_incomplete, 0);
+    CHECK_EQ_INT(a.n, 20);
+    int ok = 1;
+    for (size_t k = 0; k < a.n; k++)
+        ok &= a.v[k].rec_no == (k < 3 ? k : k + 1) && tu_msg_ok(&a.v[k].msg, a.v[k].rec_no);
+    CHECK(ok);
+    tu_vec_free(&a);
+
+    /* Recovery: no truncation, segment sealed, rec_no continues at 21. */
+    struct gh_store *st = gh_store_open(dir, NULL);
+    CHECK(st != NULL);
+    if (!st)
+        return;
+    struct gh_store_stats s;
+    gh_store_get_stats(st, &s);
+    CHECK_EQ_INT(s.recovered_bytes_discarded, 0);
+    CHECK_EQ_INT(s.recovery_corrupt_regions, 1);
+    CHECK_EQ_INT(s.cur_seg_no, 1);
+    CHECK_EQ_INT(s.next_rec_no, 21);
+    CHECK(log_contains("mid-segment corruption at offset 288"));
+    CHECK_EQ_INT(file_size(p0), (off_t)len);
+    CHECK_EQ_INT(append_range(st, 21, 26), 0);
+    CHECK_EQ_INT(gh_store_close(st), 0);
+
+    CHECK_EQ_INT(tu_scan_all(dir, &a, &ss, 0), 0);
+    CHECK_EQ_INT(a.n, 25); /* 0..2, 4..25 */
+    CHECK_EQ_INT(ss.corrupt_records, 1);
+    CHECK_EQ_INT(ss.tail_incomplete, 0);
+    CHECK_EQ_INT(ss.commit_unknown, 0);
+    ok = 1;
+    for (size_t k = 0; k < a.n; k++) {
+        ok &= tu_msg_ok(&a.v[k].msg, a.v[k].rec_no);
+        ok &= a.v[k].rec_no == (k < 3 ? k : k + 1); /* strictly increasing, no reuse */
+    }
+    CHECK(ok);
+    tu_vec_free(&a);
 }
 
 /* Retention racing a reader: a segment that was listed but is gone when the
@@ -942,6 +1006,7 @@ int main(void)
     RUN(test_torn_every_offset_commit);
     RUN(test_garbage_appended);
     RUN(test_corrupt_older_segment);
+    RUN(test_corrupt_mid_last_segment);
     RUN(test_scan_segment_vanishes);
     RUN(test_failed_state_write_fault);
     RUN(test_failed_state_fsync_fault);

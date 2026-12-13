@@ -140,18 +140,41 @@ enum st_parse_rc st_parse(const uint8_t *buf, size_t avail, struct st_rec *out, 
     return ST_PARSE_OK;
 }
 
+/* First offset > from where a valid record starts, or len if none. Byte by
+ * byte (not 8-aligned) so a shifted region is still found; it only runs
+ * after a bad record, and the CRC is computed only where len matches. */
+static size_t next_valid(const uint8_t *buf, size_t len, size_t from)
+{
+    for (size_t o = from + 1; o + GH_STORE_REC_HDR <= len; o++) {
+        struct st_rec r;
+        size_t sz;
+        if (st_parse(buf + o, len - o, &r, &sz) == ST_PARSE_OK)
+            return o;
+    }
+    return len;
+}
+
 int st_scan_buf(const uint8_t *buf, size_t len, st_rec_fn fn, void *ctx, struct st_seg_result *res)
 {
-    size_t off = 0;
+    size_t off = 0, good = 0;
     res->size = len;
     res->end = ST_PARSE_OK;
+    res->corrupt_regions = 0;
+    res->first_bad_off = 0;
     while (off < len) {
         struct st_rec r;
         size_t sz = 0;
         enum st_parse_rc rc = st_parse(buf + off, len - off, &r, &sz);
         if (rc != ST_PARSE_OK) {
-            res->end = rc;
-            break;
+            size_t next = next_valid(buf, len, off);
+            if (next == len) { /* nothing valid after it: the tail */
+                res->end = rc;
+                break;
+            }
+            if (res->corrupt_regions++ == 0)
+                res->first_bad_off = off;
+            off = next;
+            continue;
         }
         if (fn) {
             int stop = fn(&r, off, ctx);
@@ -161,8 +184,9 @@ int st_scan_buf(const uint8_t *buf, size_t len, st_rec_fn fn, void *ctx, struct 
             }
         }
         off += sz;
+        good = off;
     }
-    res->good_off = off;
+    res->good_off = good;
     return 0;
 }
 

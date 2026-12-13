@@ -245,10 +245,16 @@ corruption. All integers are little-endian.
 | After `fsync`, before COMMIT | DATA without a commit time | a RECOVERY COMMIT is written |
 | During rotation | the new segment may be missing | the old segment was already fsynced, so nothing is lost |
 | During retention | the old segment is present or gone | both states are valid |
+| Not a crash: a bad record in the middle of the last segment, with valid records after it (bit rot, outside damage) | corruption, not a torn write | **not** truncated (that would destroy fsynced records and reuse their rec_nos); ERROR "mid-segment corruption at offset X" logged, `recovery_corrupt_regions` set, the segment is fsynced and sealed, and writing continues in a new segment |
 
 Only the last segment is scanned and repaired on open. If it holds no DATA,
 older segments are read to find the last `rec_no`. Older segments are never
-modified. If one is corrupt, readers skip its remainder and log a WARN.
+modified. Every scan (recovery and readers) **resyncs** past a bad record: it
+searches forward byte by byte for the next valid record. A bad record with a
+valid record after it is a *corrupt region*. A bad or incomplete record with
+nothing valid after it is the segment's *tail*. Only a tail is ever truncated.
+A sealed corrupt segment keeps its bytes as they are, so it is the one other
+exception to "every segment ends on a record boundary" (invariant 2).
 
 ### Reading: `gh_store_scan(dir, opts, cb, ctx, stats)`
 - **What it yields.** Records with `t_from ≤ msg.t_sample_ns < t_to`, in
@@ -259,8 +265,12 @@ modified. If one is corrupt, readers skip its remainder and log a WARN.
   created after that are not read.
 - **Live writer.** A bad or incomplete tail in the **last** listed segment is
   treated as a write in progress: DEBUG log, `tail_incomplete` counter. A bad
-  record in any other segment is real corruption: WARN log,
-  `corrupt_records` counter, and the rest of that segment is skipped.
+  tail in any other segment is real corruption: WARN log, `corrupt_records`
+  counter. A corrupt region (valid records after the bad one) is corruption
+  in **any** segment, the last one included, because a write in progress is
+  only ever a tail: WARN log, `corrupt_records` += regions, and the reader
+  resyncs at the next valid record, so every intact record is still
+  yielded.
 - **Retention race.** A listed segment that is gone when the scan reaches it
   (`ENOENT`) was deleted by retention. It is skipped silently and counted in
   `segments_vanished`.
@@ -286,7 +296,11 @@ The tests cover:
 - a truncated tail at every offset inside the last DATA record and inside
   the last COMMIT record;
 - three kinds of appended garbage;
-- corruption in an older segment;
+- corruption in an older segment (resync);
+- corruption in the middle of the last segment (reader WARN, recovery seals
+  instead of truncating, no rec_no reuse);
+- recovery that must rotate to fit its RECOVERY COMMIT (old segment fsynced);
+- parent directory fsync on store creation;
 - a segment vanishing mid-scan;
 - the FAILED state, using injected write and fsync faults;
 - kill -9 of a writing child, 20 times;

@@ -32,17 +32,23 @@ enum st_parse_rc { ST_PARSE_OK = 0, ST_PARSE_INCOMPLETE = 1, ST_PARSE_BAD = 2 };
 /* Parse one record from buf[0..avail). On OK fills *out and *size. */
 enum st_parse_rc st_parse(const uint8_t *buf, size_t avail, struct st_rec *out, size_t *size);
 
-/* Result of scanning one segment buffer. */
+/* Result of scanning one segment buffer.
+ * A bad record with a valid record somewhere after it is a corrupt region:
+ * the scan resyncs at that next valid record and goes on. A bad or
+ * incomplete record with nothing valid after it is the tail. */
 struct st_seg_result {
-    size_t good_off;     /* offset just past the last valid record */
-    size_t size;         /* buffer length                          */
-    enum st_parse_rc end;/* OK = clean end; else why scanning stopped */
+    size_t good_off;          /* offset just past the last valid record     */
+    size_t size;              /* buffer length                              */
+    enum st_parse_rc end;     /* tail: OK = clean end; else why it is bad   */
+    unsigned corrupt_regions; /* bad regions followed by a valid record     */
+    size_t first_bad_off;     /* offset of the first one (if any)           */
 };
 
 /* Callback per valid record (off = its offset). Nonzero stops the scan. */
 typedef int (*st_rec_fn)(const struct st_rec *r, size_t off, void *ctx);
 
-/* Walk valid records from offset 0. Returns 0, or the callback's nonzero. */
+/* Walk valid records from offset 0, resyncing past corrupt regions.
+ * Returns 0, or the callback's nonzero. */
 int st_scan_buf(const uint8_t *buf, size_t len, st_rec_fn fn, void *ctx, struct st_seg_result *res);
 
 /* "seg-0000000042.log" into buf (>= 32 bytes). */

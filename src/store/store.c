@@ -413,7 +413,20 @@ static int recover(struct gh_store *st, const uint64_t *segs, size_t n)
      * this segment ourselves, treat its contents as not durable. */
     st->seg_unsynced = true;
 
-    if (res.good_off < len) {
+    if (res.corrupt_regions > 0) {
+        /* Valid records follow a bad one: this is corruption, not a torn
+         * write. Truncating would destroy fsynced records (and let their
+         * rec_nos be reused), so keep the file as it is, seal it, and
+         * continue in a new segment. Readers report it as corrupt. */
+        st->stats.recovery_corrupt_regions = res.corrupt_regions;
+        st->seg_bytes = len;
+        LOG_ERROR("store recovery: %s: mid-segment corruption at offset %zu (%u region%s); "
+                  "sealing segment, not truncating",
+                  name, res.first_bad_off, res.corrupt_regions,
+                  res.corrupt_regions == 1 ? "" : "s");
+        if (rotate(st) != 0)
+            return -1;
+    } else if (res.good_off < len) {
         size_t discard = len - res.good_off;
         if (ftruncate(fd, (off_t)res.good_off) != 0) {
             log_errno_seg("ftruncate", name);
@@ -426,8 +439,10 @@ static int recover(struct gh_store *st, const uint64_t *segs, size_t n)
         st->stats.fsync_file++;
         st->seg_unsynced = false;
         st->stats.recovered_bytes_discarded = discard;
+        st->seg_bytes = res.good_off;
+    } else {
+        st->seg_bytes = res.good_off;
     }
-    st->seg_bytes = res.good_off;
 
     /* The last segment may hold only COMMITs (or nothing): walk back. */
     for (size_t i = n - 1; !s.have_data && i > 0; i--) {
@@ -445,6 +460,10 @@ static int recover(struct gh_store *st, const uint64_t *segs, size_t n)
         struct st_seg_result r2;
         st_scan_buf(b, l, rscan_cb, &s, &r2);
         free(b);
+        if (r2.corrupt_regions > 0)
+            LOG_WARN("store recovery: older segment %" PRIu64 " has %u corrupt region%s, first at "
+                     "offset %zu (resynced; left untouched)", segs[i - 1], r2.corrupt_regions,
+                     r2.corrupt_regions == 1 ? "" : "s", r2.first_bad_off);
         if (r2.good_off < l)
             LOG_WARN("store recovery: older segment %" PRIu64 " has %zu bad bytes at offset %zu "
                      "(left untouched)", segs[i - 1], l - r2.good_off, r2.good_off);
@@ -468,9 +487,12 @@ static int recover(struct gh_store *st, const uint64_t *segs, size_t n)
         else
             LOG_WARN("store recovery: %s: discarded %" PRIu64 " bytes of torn tail; no records",
                      name, st->stats.recovered_bytes_discarded);
-    } else {
+    } else if (res.corrupt_regions == 0) {
         LOG_INFO("store open: %s clean (%zu bytes), next rec_no=%" PRIu64, name, st->seg_bytes,
                  st->next_rec);
+    } else {
+        LOG_INFO("store open: %s sealed, continuing in seg %" PRIu64 ", next rec_no=%" PRIu64,
+                 name, st->seg_no, st->next_rec);
     }
 
     /* DATA after the last COMMIT was fsynced (or at least survived) but has

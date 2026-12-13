@@ -8,9 +8,11 @@
  * log written by this code. On overflow the oldest record is yielded with
  * commit_flags = UNKNOWN and counted.
  *
- * Live writer: the snapshot of segment names is taken once. Every listed
+ * Live writer: the snapshot of segment names is taken once. A bad record
+ * followed by a valid one is corruption in any segment (WARN, resync at the
+ * next valid record): a write in progress is only ever a tail. Every listed
  * segment except the last was fsynced before its successor existed, so a bad
- * record there is real corruption (WARN). A bad/incomplete tail in the last
+ * tail there is also corruption (WARN). A bad/incomplete tail in the last
  * listed segment is a write in progress (DEBUG). A listed segment that is
  * gone (ENOENT) was removed by retention and is skipped silently. */
 #include <errno.h>
@@ -145,6 +147,14 @@ int gh_store_scan(const char *dir, const struct gh_store_scan_opts *opts, gh_sto
         struct st_seg_result res;
         stopped = st_scan_buf(buf, len, on_record, &sc, &res);
         free(buf);
+        if (res.corrupt_regions > 0) {
+            /* Valid records after a bad one: corruption in any segment,
+             * including the last (a write in progress is only ever a tail). */
+            ss.corrupt_records += res.corrupt_regions;
+            LOG_WARN("store scan: seg %" PRIu64 " has a corrupt record at offset %zu (%u corrupt "
+                     "region%s; resynced at the next valid record)", segs[i], res.first_bad_off,
+                     res.corrupt_regions, res.corrupt_regions == 1 ? "" : "s");
+        }
         if (stopped || res.end == ST_PARSE_OK)
             continue;
         if (i == n - 1) {
