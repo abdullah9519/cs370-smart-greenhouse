@@ -30,8 +30,15 @@ LIB_SRC := $(wildcard src/*/*.c)
 TEST_SRC := $(wildcard tests/test_*.c)
 TEST_NAMES := $(patsubst tests/%.c,%,$(TEST_SRC))
 
+# Product library: no test hooks.
 OBJ       := $(patsubst %.c,$(BUILD)/obj/%.o,$(LIB_SRC))
 LIB       := $(BUILD)/libgh.a
+
+# Test library + test binaries: same sources, compiled with test-only fault
+# hooks (-DGH_STORE_TEST_HOOKS). Never linked into product binaries.
+TEST_CPPFLAGS := $(CPPFLAGS) -DGH_STORE_TEST_HOOKS
+TOBJ      := $(patsubst %.c,$(BUILD)/testobj/%.o,$(LIB_SRC))
+TLIB      := $(BUILD)/test/libgh.a
 TESTS     := $(addprefix $(BUILD)/tests/,$(TEST_NAMES))
 
 ASAN_OBJ   := $(patsubst %.c,$(BUILD)/asan/obj/%.o,$(LIB_SRC))
@@ -52,14 +59,23 @@ $(LIB): $(OBJ)
 	@mkdir -p $(@D)
 	ar rcs $@ $^
 
-$(BUILD)/tests/%: $(BUILD)/obj/tests/%.o $(LIB)
+# ---- test build (hooks enabled) ----
+$(BUILD)/testobj/%.o: %.c
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $< $(LIB) $(LDLIBS) -o $@
+	$(CC) $(TEST_CPPFLAGS) $(CFLAGS) $(DEPFLAGS) -c $< -o $@
+
+$(TLIB): $(TOBJ)
+	@mkdir -p $(@D)
+	ar rcs $@ $^
+
+$(BUILD)/tests/%: $(BUILD)/testobj/tests/%.o $(TLIB)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $< $(TLIB) $(LDLIBS) -o $@
 
 # ---- sanitizer build ----
 $(BUILD)/asan/obj/%.o: %.c
 	@mkdir -p $(@D)
-	$(ASAN_CC) $(CPPFLAGS) $(ASAN_CFLAGS) $(DEPFLAGS) -c $< -o $@
+	$(ASAN_CC) $(TEST_CPPFLAGS) $(ASAN_CFLAGS) $(DEPFLAGS) -c $< -o $@
 
 $(ASAN_LIB): $(ASAN_OBJ)
 	@mkdir -p $(@D)
@@ -70,7 +86,7 @@ $(BUILD)/asan/tests/%: $(BUILD)/asan/obj/tests/%.o $(ASAN_LIB)
 	$(ASAN_CC) $(ASAN_CFLAGS) $(ASAN_LDFLAGS) $< $(ASAN_LIB) $(LDLIBS) -o $@
 
 # Keep test objects (otherwise make treats them as intermediates and deletes them).
-.SECONDARY: $(patsubst %.c,$(BUILD)/obj/%.o,$(TEST_SRC)) \
+.SECONDARY: $(patsubst %.c,$(BUILD)/testobj/%.o,$(TEST_SRC)) \
             $(patsubst %.c,$(BUILD)/asan/obj/%.o,$(TEST_SRC))
 
 # ---- run targets ----
@@ -93,6 +109,6 @@ soakcheck:
 clean:
 	rm -rf $(BUILD)
 
--include $(OBJ:.o=.d) $(ASAN_OBJ:.o=.d) \
-         $(patsubst %.c,$(BUILD)/obj/%.d,$(TEST_SRC)) \
+-include $(OBJ:.o=.d) $(TOBJ:.o=.d) $(ASAN_OBJ:.o=.d) \
+         $(patsubst %.c,$(BUILD)/testobj/%.d,$(TEST_SRC)) \
          $(patsubst %.c,$(BUILD)/asan/obj/%.d,$(TEST_SRC))

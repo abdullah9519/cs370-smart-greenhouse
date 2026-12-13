@@ -57,13 +57,52 @@ static int write_all(int fd, const uint8_t *p, size_t len)
     return 0;
 }
 
+#ifdef GH_STORE_TEST_HOOKS
+/* Test-only fault injection; see store.h. Not compiled into the product. */
+static enum gh_store_fault g_fault = GH_STORE_FAULT_NONE;
+static unsigned g_fault_after;
+static int g_fault_err;
+
+void gh_store_test_fault(enum gh_store_fault f, unsigned after_ok_calls, int err)
+{
+    g_fault = f;
+    g_fault_after = after_ok_calls;
+    g_fault_err = err;
+}
+
+static int fault_fires(enum gh_store_fault kind)
+{
+    if (g_fault != kind)
+        return 0;
+    if (g_fault_after > 0) {
+        g_fault_after--;
+        return 0;
+    }
+    g_fault = GH_STORE_FAULT_NONE; /* one-shot */
+    return 1;
+}
+#endif
+
 static int st_write(int fd, const uint8_t *p, size_t len)
 {
+#ifdef GH_STORE_TEST_HOOKS
+    if (fault_fires(GH_STORE_FAULT_WRITE)) {
+        (void)write_all(fd, p, len / 2); /* leave a real torn tail */
+        errno = g_fault_err;
+        return -1;
+    }
+#endif
     return write_all(fd, p, len);
 }
 
 static int st_fsync(int fd)
 {
+#ifdef GH_STORE_TEST_HOOKS
+    if (fault_fires(GH_STORE_FAULT_FSYNC)) {
+        errno = g_fault_err;
+        return -1;
+    }
+#endif
     return fsync(fd);
 }
 
@@ -543,8 +582,9 @@ int gh_store_close(struct gh_store *st)
         return 0;
     int rc = 0;
     if (st->stats.failed) {
-        LOG_WARN("store %s: closing in FAILED state; %u buffered records dropped", st->dir,
-                 st->buf_records);
+        LOG_WARN("store %s: closing in FAILED state; %u records of the failed batch are not "
+                 "confirmed durable (reopen recovers whatever reached the file)",
+                 st->dir, st->buf_records);
         rc = -1;
     } else {
         if (st->buf_records > 0 && flush_raw(st) != 0)

@@ -124,4 +124,14 @@ typedef int (*gh_store_cb)(const struct gh_store_rec *r, void *ctx);
 int gh_store_scan(const char *dir, const struct gh_store_scan_opts *opts, gh_store_cb cb,
                   void *ctx, struct gh_store_scan_stats *out);
 
+#ifdef GH_STORE_TEST_HOOKS
+/* TEST BUILDS ONLY (compiled with -DGH_STORE_TEST_HOOKS; absent from the
+ * product library). After `after_ok_calls` more successful calls of the
+ * given kind, the next one fails with errno = err; one-shot. A WRITE fault
+ * first writes half the requested bytes, leaving a genuinely torn tail.
+ * GH_STORE_FAULT_NONE disarms. */
+enum gh_store_fault { GH_STORE_FAULT_NONE, GH_STORE_FAULT_WRITE, GH_STORE_FAULT_FSYNC };
+void gh_store_test_fault(enum gh_store_fault f, unsigned after_ok_calls, int err);
+#endif
+
 #endif

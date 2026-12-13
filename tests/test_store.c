@@ -8,6 +8,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "crc32.h"
 #include "log.h"
 #include "runner.h"
 #include "store.h"
@@ -79,6 +80,72 @@ static int segments_tile(const char *dir, size_t cap, int *nseg)
         (*nseg)++;
     }
     return 1;
+}
+
+
+/* 1 if the test log file contains needle. */
+static int log_contains(const char *needle)
+{
+    unsigned char *b;
+    size_t n;
+    if (tmp_slurp(g_log, &b, &n) != 0)
+        return 0;
+    unsigned char *z = realloc(b, n + 1);
+    if (!z) {
+        free(b);
+        return 0;
+    }
+    z[n] = '\0';
+    int found = strstr((char *)z, needle) != NULL;
+    free(z);
+    return found;
+}
+
+/* Build a store record by hand (test-side encoder, independent of the
+ * store's): DATA with the given gh_msg wire bytes and a correct outer CRC. */
+static void hand_data_record(unsigned char out[GH_STORE_DATA_REC_SIZE], uint64_t rec_no,
+                             const uint8_t wire[GH_MSG_WIRE_SIZE])
+{
+    unsigned char *p = out + GH_STORE_REC_HDR;
+    memset(out, 0, GH_STORE_DATA_REC_SIZE);
+    p[0] = 1; /* DATA */
+    for (int i = 0; i < 8; i++)
+        p[8 + i] = (unsigned char)(rec_no >> (8 * i));
+    memcpy(p + 24, wire, GH_MSG_WIRE_SIZE);
+    uint32_t len = GH_STORE_DATA_PAYLOAD;
+    for (int i = 0; i < 4; i++)
+        out[i] = (unsigned char)(len >> (8 * i));
+    uint32_t crc = gh_crc32_update(0, out, 4);
+    crc = gh_crc32_update(crc, p, GH_STORE_DATA_PAYLOAD);
+    for (int i = 0; i < 4; i++)
+        out[4 + i] = (unsigned char)(crc >> (8 * i));
+}
+
+/* Store of 21 records with N=8 in seg 0. If do_close, the last record on
+ * disk is the final COMMIT; else the store is flushed (last record DATA),
+ * the bytes are snapshotted, and then it is closed. */
+static int build_21(const char *dir, int snapshot_before_close, unsigned char **snap,
+                    size_t *snap_len)
+{
+    struct gh_store_cfg c;
+    gh_store_cfg_default(&c);
+    c.batch_records = 8;
+    c.batch_ms = 0;
+    struct gh_store *st = gh_store_open(dir, &c);
+    if (!st)
+        return -1;
+    char p0[700];
+    tu_seg_path(p0, sizeof p0, dir, 0);
+    int rc = append_range(st, 0, 21);
+    if (snapshot_before_close) {
+        rc |= gh_store_flush(st);
+        rc |= tmp_slurp(p0, snap, snap_len);
+        rc |= gh_store_close(st);
+    } else {
+        rc |= gh_store_close(st);
+        rc |= tmp_slurp(p0, snap, snap_len);
+    }
+    return rc ? -1 : 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -337,6 +404,300 @@ static void test_retention(void)
     tu_vec_free(&a);
 }
 
+/* Truncate inside the last DATA record at every offset: recovery must keep
+ * every earlier record, discard exactly the torn bytes, and cover the
+ * uncommitted batch with a RECOVERY COMMIT. */
+static void test_torn_every_offset_data(void)
+{
+    char dir[600], p0[700];
+    new_dir(dir, sizeof dir);
+    unsigned char *snap = NULL;
+    size_t len = 0;
+    CHECK_EQ_INT(build_21(dir, 1, &snap, &len), 0);
+    if (!snap)
+        return;
+    /* [8 DATA][COMMIT, 8 DATA][COMMIT, 5 DATA] */
+    CHECK_EQ_INT(len, 21 * GH_STORE_DATA_REC_SIZE + 2 * GH_STORE_COMMIT_REC_SIZE);
+    size_t start = len - GH_STORE_DATA_REC_SIZE; /* rec 20 */
+    tu_seg_path(p0, sizeof p0, dir, 0);
+    int bad = 0;
+    for (size_t o = start; o < len; o++) {
+        char seg1[700];
+        tu_seg_path(seg1, sizeof seg1, dir, 1);
+        unlink(seg1); /* a recovery commit may have rotated last time; never here */
+        if (tmp_write_file(p0, snap, o) != 0) {
+            bad++;
+            continue;
+        }
+        struct gh_store *st = gh_store_open(dir, NULL);
+        if (!st) {
+            bad++;
+            continue;
+        }
+        struct gh_store_stats s;
+        gh_store_get_stats(st, &s);
+        int ok = s.recovered_bytes_discarded == o - start && s.recovery_have_last &&
+                 s.recovery_last_rec_no == 19 && s.recovery_last_seq == 19 &&
+                 s.next_rec_no == 20;
+        ok &= gh_store_close(st) == 0;
+        struct tu_vec a;
+        struct gh_store_scan_stats ss;
+        ok &= tu_scan_all(dir, &a, &ss, 0) == 0;
+        ok &= records_ok(&a, 0, 20);
+        for (size_t k = 0; ok && k < a.n; k++)
+            ok &= a.v[k].commit_flags ==
+                  (k < 16 ? GH_STORE_COMMIT_NORMAL : GH_STORE_COMMIT_RECOVERY);
+        ok &= ss.tail_incomplete == 0 && ss.corrupt_records == 0;
+        tu_vec_free(&a);
+        if (!ok) {
+            fprintf(stderr, "  torn DATA at offset %zu (start %zu) failed\n", o, start);
+            bad++;
+        }
+    }
+    CHECK_EQ_INT(bad, 0);
+    free(snap);
+}
+
+/* Truncate inside the final COMMIT at every offset: all 21 DATA records
+ * survive; the last batch loses its commit time and gets RECOVERY. */
+static void test_torn_every_offset_commit(void)
+{
+    char dir[600], p0[700];
+    new_dir(dir, sizeof dir);
+    unsigned char *snap = NULL;
+    size_t len = 0;
+    CHECK_EQ_INT(build_21(dir, 0, &snap, &len), 0);
+    if (!snap)
+        return;
+    CHECK_EQ_INT(len, 21 * GH_STORE_DATA_REC_SIZE + 3 * GH_STORE_COMMIT_REC_SIZE);
+    size_t start = len - GH_STORE_COMMIT_REC_SIZE;
+    tu_seg_path(p0, sizeof p0, dir, 0);
+    int bad = 0;
+    for (size_t o = start; o < len; o++) {
+        if (tmp_write_file(p0, snap, o) != 0) {
+            bad++;
+            continue;
+        }
+        struct gh_store *st = gh_store_open(dir, NULL);
+        if (!st) {
+            bad++;
+            continue;
+        }
+        struct gh_store_stats s;
+        gh_store_get_stats(st, &s);
+        int ok = s.recovered_bytes_discarded == o - start && s.recovery_last_rec_no == 20 &&
+                 s.next_rec_no == 21;
+        ok &= gh_store_close(st) == 0;
+        struct tu_vec a;
+        struct gh_store_scan_stats ss;
+        ok &= tu_scan_all(dir, &a, &ss, 0) == 0;
+        ok &= records_ok(&a, 0, 21);
+        for (size_t k = 0; ok && k < a.n; k++)
+            ok &= a.v[k].commit_flags ==
+                  (k < 16 ? GH_STORE_COMMIT_NORMAL : GH_STORE_COMMIT_RECOVERY);
+        tu_vec_free(&a);
+        if (!ok) {
+            fprintf(stderr, "  torn COMMIT at offset %zu (start %zu) failed\n", o, start);
+            bad++;
+        }
+    }
+    CHECK_EQ_INT(bad, 0);
+    free(snap);
+}
+
+/* Garbage after a clean close: three kinds, each fully discarded. */
+static void test_garbage_appended(void)
+{
+    char dir[600], p0[700];
+    new_dir(dir, sizeof dir);
+    unsigned char *snap = NULL;
+    size_t len = 0;
+    CHECK_EQ_INT(build_21(dir, 0, &snap, &len), 0);
+    if (!snap)
+        return;
+    tu_seg_path(p0, sizeof p0, dir, 0);
+
+    unsigned char junk[3][GH_STORE_DATA_REC_SIZE];
+    size_t junk_len[3];
+    /* 1: pseudo-random bytes */
+    unsigned x = 12345u;
+    for (size_t i = 0; i < 37; i++) {
+        x = x * 1103515245u + 12345u;
+        junk[0][i] = (unsigned char)(x >> 16);
+    }
+    junk_len[0] = 37;
+    /* 2: valid length, wrong CRC */
+    struct gh_msg m = tu_msg(21);
+    uint8_t wire[GH_MSG_WIRE_SIZE];
+    CHECK_EQ_INT(gh_msg_encode(&m, wire), 0);
+    hand_data_record(junk[1], 21, wire);
+    junk[1][4] ^= 0xFF;
+    junk_len[1] = GH_STORE_DATA_REC_SIZE;
+    /* 3: correct outer framing + CRC, embedded gh_msg with a bad inner CRC */
+    wire[30] ^= 0x01; /* inside soil_pct; inner CRC now wrong */
+    hand_data_record(junk[2], 21, wire);
+    junk_len[2] = GH_STORE_DATA_REC_SIZE;
+
+    for (int k = 0; k < 3; k++) {
+        CHECK_EQ_INT(tmp_write_file(p0, snap, len), 0);
+        CHECK_EQ_INT(tmp_append_file(p0, junk[k], junk_len[k]), 0);
+
+        /* Reader before recovery: garbage is the last segment's tail. */
+        struct tu_vec a;
+        struct gh_store_scan_stats ss;
+        CHECK_EQ_INT(tu_scan_all(dir, &a, &ss, 0), 0);
+        CHECK(records_ok(&a, 0, 21));
+        CHECK_EQ_INT(ss.tail_incomplete, 1);
+        CHECK_EQ_INT(ss.corrupt_records, 0);
+        tu_vec_free(&a);
+
+        struct gh_store *st = gh_store_open(dir, NULL);
+        CHECK(st != NULL);
+        if (!st)
+            continue;
+        struct gh_store_stats s;
+        gh_store_get_stats(st, &s);
+        CHECK_EQ_INT(s.recovered_bytes_discarded, junk_len[k]);
+        CHECK_EQ_INT(s.next_rec_no, 21);
+        CHECK_EQ_INT(gh_store_close(st), 0);
+        CHECK_EQ_INT(tu_scan_all(dir, &a, &ss, 0), 0);
+        CHECK(records_ok(&a, 0, 21));
+        CHECK_EQ_INT(ss.commit_unknown, 0);
+        CHECK_EQ_INT(ss.tail_incomplete, 0);
+        tu_vec_free(&a);
+    }
+    free(snap);
+}
+
+/* A bad record in an older segment is real corruption: WARN, counted,
+ * rest of that segment skipped, every yielded record still valid. */
+static void test_corrupt_older_segment(void)
+{
+    char dir[600], p0[700];
+    new_dir(dir, sizeof dir);
+    struct gh_store_cfg c;
+    gh_store_cfg_default(&c);
+    c.seg_max_bytes = 4096;
+    c.batch_records = 7;
+    c.batch_ms = 0;
+    struct gh_store *st = gh_store_open(dir, &c);
+    CHECK(st != NULL);
+    if (!st)
+        return;
+    CHECK_EQ_INT(append_range(st, 0, 200), 0);
+    CHECK_EQ_INT(gh_store_close(st), 0);
+
+    tu_seg_path(p0, sizeof p0, dir, 0);
+    unsigned char *b;
+    size_t n;
+    CHECK_EQ_INT(tmp_slurp(p0, &b, &n), 0);
+    if (n < 1000) {
+        free(b);
+        return;
+    }
+    b[5 * GH_STORE_DATA_REC_SIZE + 40] ^= 0x10; /* inside rec 5's payload */
+    CHECK_EQ_INT(tmp_write_file(p0, b, n), 0);
+    free(b);
+
+    struct tu_vec a;
+    struct gh_store_scan_stats ss;
+    CHECK_EQ_INT(tu_scan_all(dir, &a, &ss, 0), 0);
+    CHECK_EQ_INT(ss.corrupt_records, 1);
+    CHECK(a.n > 0 && a.n < 200);
+    int valid = 1, increasing = 1;
+    for (size_t k = 0; k < a.n; k++) {
+        valid &= tu_msg_ok(&a.v[k].msg, a.v[k].rec_no);
+        if (k)
+            increasing &= a.v[k].rec_no > a.v[k - 1].rec_no;
+    }
+    CHECK(valid);
+    CHECK(increasing);
+    CHECK(a.n >= 5 && a.v[4].rec_no == 4 && a.v[5].rec_no > 5); /* gap after rec 4 */
+    CHECK(a.v[a.n - 1].rec_no == 199);
+    tu_vec_free(&a);
+    CHECK(log_contains("WARN  test_store["));
+    CHECK(log_contains("corrupt record at offset 480"));
+}
+
+/* Injected write/fsync failure: FAILED state, everything refused, error
+ * logged, and close + reopen recovers every committed record. */
+static void failed_case(enum gh_store_fault kind, const char *expect_log)
+{
+    char dir[600];
+    new_dir(dir, sizeof dir);
+    struct gh_store_cfg c;
+    gh_store_cfg_default(&c);
+    c.batch_records = 4;
+    c.batch_ms = 0;
+    struct gh_store *st = gh_store_open(dir, &c);
+    CHECK(st != NULL);
+    if (!st)
+        return;
+    CHECK_EQ_INT(append_range(st, 0, 12), 0);
+    struct gh_store_stats s;
+    gh_store_get_stats(st, &s);
+    CHECK_EQ_INT(s.records_committed, 12);
+
+    gh_store_test_fault(kind, 0, EIO);
+    int failed_at = -1;
+    for (uint64_t i = 12; i < 40; i++) {
+        struct gh_msg m = tu_msg(i);
+        if (gh_store_append(st, &m) != 0) {
+            failed_at = (int)i;
+            break;
+        }
+    }
+    CHECK_EQ_INT(failed_at, 15); /* the 4th append of the batch flushes */
+    gh_store_get_stats(st, &s);
+    CHECK(s.failed);
+    CHECK(s.write_errors >= 1);
+    CHECK_EQ_INT(s.records_committed, 12);
+
+    struct gh_msg m = tu_msg(16);
+    CHECK_EQ_INT(gh_store_append(st, &m), -1);
+    CHECK_EQ_INT(gh_store_flush(st), -1);
+    CHECK_EQ_INT(gh_store_poll(st), -1);
+    CHECK(log_contains(expect_log));
+    CHECK(log_contains("entering FAILED state"));
+    CHECK_EQ_INT(gh_store_close(st), -1);
+    gh_store_test_fault(GH_STORE_FAULT_NONE, 0, 0);
+
+    st = gh_store_open(dir, &c);
+    CHECK(st != NULL);
+    if (!st)
+        return;
+    gh_store_get_stats(st, &s);
+    CHECK_EQ_INT(s.recovered_bytes_discarded, kind == GH_STORE_FAULT_WRITE ? 76 : 0);
+    CHECK(s.next_rec_no >= 12);
+    CHECK_EQ_INT(gh_store_close(st), 0);
+
+    struct tu_vec a;
+    struct gh_store_scan_stats ss;
+    CHECK_EQ_INT(tu_scan_all(dir, &a, &ss, 0), 0);
+    /* WRITE fault wrote half of [COMMIT(8..11)][DATA 12..15] = 212 bytes:
+     * the COMMIT, rec 12, and 76 torn bytes -> 13 records survive.
+     * FSYNC fault: the whole batch was written, only fsync failed -> 16. */
+    CHECK_EQ_INT(a.n, kind == GH_STORE_FAULT_WRITE ? 13 : 16);
+    CHECK(records_ok(&a, 0, a.n)); /* contiguous, content intact */
+    int flags_ok = 1;
+    for (size_t k = 0; k < a.n; k++)
+        flags_ok &= k < 12 ? a.v[k].commit_flags == GH_STORE_COMMIT_NORMAL
+                           : a.v[k].commit_flags == GH_STORE_COMMIT_RECOVERY;
+    CHECK(flags_ok);
+    CHECK_EQ_INT(ss.corrupt_records + ss.tail_incomplete, 0);
+    tu_vec_free(&a);
+}
+
+static void test_failed_state_write_fault(void)
+{
+    failed_case(GH_STORE_FAULT_WRITE, "write(segment): Input/output error (errno=5)");
+}
+
+static void test_failed_state_fsync_fault(void)
+{
+    failed_case(GH_STORE_FAULT_FSYNC, "fsync(segment): Input/output error (errno=5)");
+}
+
 static void test_errors(void)
 {
     char dir[600];
@@ -391,6 +752,12 @@ int main(void)
     RUN(test_rotation_and_commit_join);
     RUN(test_rotation_exact_fit);
     RUN(test_retention);
+    RUN(test_torn_every_offset_data);
+    RUN(test_torn_every_offset_commit);
+    RUN(test_garbage_appended);
+    RUN(test_corrupt_older_segment);
+    RUN(test_failed_state_write_fault);
+    RUN(test_failed_state_fsync_fault);
     RUN(test_errors);
 
     int rc = TEST_REPORT();
