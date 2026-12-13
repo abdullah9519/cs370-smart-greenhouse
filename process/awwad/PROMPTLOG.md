@@ -885,7 +885,25 @@ The test counts at that point were `test_store: 21/21 tests passed, 645/645 chec
 passed` and `test_store_crash: 3/3 tests passed, 681/681 checks passed`.
 
 ### My judgment
-[NOT RECORDED — Awwad]
+The review found real holes that my own passing tests missed. The worst was M1: one
+flipped byte made recovery throw away 1848 bytes of committed records and reuse
+rec_nos. That's why a fresh-context review is worth it: the session that wrote the
+code also wrote tests that matched its own assumptions.
+
+I didn't accept every finding. I rejected M4 (the writer lock leaking into forked
+children) because it can't happen in our design: only gh_hub opens the store, and
+gh_hub never forks. The supervisor uses fork+exec and never opens the store. I put
+that as a rule in CONTRACT.md so a later change can't quietly break it.
+
+H2 is real: Linux can report an fsync failure once and then let a later reopen read
+page-cache data that never reached disk (the PostgreSQL "fsyncgate" problem). A
+proper fix needs a persistent "fsync failed" marker that survives reopen. In our
+simulated build only the test hook can trigger it, so I documented it as a known
+limitation and didn't spend finals-week time on it.
+
+When auto mode blocked a Python regex rewrite of the store sources, I agreed with the
+block. A bulk rewrite isn't reviewable, so I had the agent make each change with the
+Edit tool instead.
 
 ### What changed
 Twelve commits, `98c08db..2ac095e`, all on `main` and not pushed:
