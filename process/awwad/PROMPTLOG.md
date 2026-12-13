@@ -334,7 +334,14 @@ that would not fit."
    boundary" by walking each file independently.
 
 ### My judgment
-[NOT RECORDED — Awwad]
+The first plan was solid on crash consistency but it was designed as if nothing reads
+the store while the hub writes. In our system the CLI and the evaluation both read
+while it writes, so a partial record at the end of the last segment is normal there.
+Treating it as corruption would have filled the soak logs with false warnings that
+nobody could tell apart from real corruption. I also wanted the FAILED state tested,
+because the soak and the failure-mode table depend on that path and "it's logged"
+means nothing until a test makes it happen. The fault hook is compiled only into test
+builds, and the `nm` check proves that, which keeps test code out of the product.
 
 ### What changed
 - The plan file was revised before any code existed. All four changes were then
@@ -462,7 +469,13 @@ The rerun:
   incomplete records.
 
 ### My judgment
-[NOT RECORDED — Awwad]
+The fsync failed, but the write had already put records 12–15 into the file. They
+are "not confirmed durable": the store couldn't promise they'd survive a power cut.
+After a process crash they're still on disk, they pass every CRC check, so recovery
+keeps them, but they never get a NORMAL commit time. The agent's first expectation
+was a guess. The log was the evidence. Changing "at most 15" to "exactly 16" made the
+test stricter, because the old check would have accepted wrong outcomes and rejected
+the right one.
 
 ### What changed
 - `tests/test_store.c`: exact survivor and discarded-byte counts in `failed_case()`.
@@ -608,7 +621,11 @@ build/test/libgh.a:store.o:00000000000006f0 T gh_store_test_fault
 ```
 
 ### My judgment
-[NOT RECORDED — Awwad]
+Passing tests only mean something if they can fail. Breaking the code on purpose
+showed six of seven breaks were caught. The one survivor showed that a guard was dead
+code, not that a test was missing. Removing it and adding the exact-fit test is the
+better result. I count this as evidence for the defense: I can point to which test
+protects each invariant in CONTRACT.md §5.
 
 ### What changed
 - `src/store/store.c`: removed the redundant post-flush rotate in `flush_raw`, and
