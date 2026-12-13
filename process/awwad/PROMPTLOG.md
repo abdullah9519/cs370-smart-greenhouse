@@ -128,9 +128,18 @@ clang -Iinclude -D_DEFAULT_SOURCE -std=c17 -Wall -Wextra -Werror -O1 -g -fno-omi
 full run printed `== all 4 asan test binaries passed`.)
 
 ### My judgment
-[NOT RECORDED — Awwad to fill in: is falling back to clang an acceptable substitute
-for gcc's ASan, and should the Pi/other machines be checked to confirm gcc is picked
-there?]
+I accepted the clang fallback. AddressSanitizer and UBSan instrument our source code,
+not the compiler, so a memory bug in our C code shows up under clang just as it would
+under gcc. The goal of `make asan` is to catch our bugs, not to test a specific
+toolchain. Installing gcc's libasan wasn't an option on a shared lab machine. The
+fallback also gives us a second compiler running -Wall -Wextra -Werror over the same
+code, and that has caught nothing so far, which is good evidence the code is portable.
+
+What I watch for: the fallback must never hide which compiler ran. The Makefile prints
+"== sanitizer compiler: <name>" on every run, so every log shows it. We have no Pi
+(our teammate left with the hardware), so I can't confirm gcc gets picked there. If
+we get one, the check is to run `make asan` once and look at that line. Until then
+this is untested, and it stays listed under limitations.
 
 ### What changed
 - `Makefile`: the asan build uses a probed `ASAN_CC` (gcc first, then clang) and accepts
@@ -205,9 +214,23 @@ matters is the final `make clean && make && ... && make soakcheck`, which printe
 `exit=0` and `== all 4 test binaries clean under valgrind`.
 
 ### My judgment
-[NOT RECORDED — Awwad to fill in.]
+Narrowing which leak kinds valgrind treats as errors is still weakening a test, even
+though it lives in a Makefile flag and not in a test file. CLAUDE.md forbids weakening
+tests, so the revert was right. It matters most for this project: we have to survive
+a 48-hour soak, and a slow leak can first show up as a "possible" leak (a pointer into
+the middle of a block) before it turns into a "definite" one. Dropping "possible" would
+have hidden exactly the kind of leak the soak exists to catch. Since valgrind's default
+is [definite,possible], the plain `--leak-check=full --error-exitcode=1` is the
+strictest setting we agreed to, and I want the default, not a tuned version.
 
-Verified by Awwad: ______
+The agent caught this itself before committing, so it isn't a diff I rejected. I count
+it as a review: I checked the final Makefile and confirmed the flags myself. My takeaway
+is to read Makefile and tool-flag changes in every diff, not only the C code.
+
+Verified by Awwad: Verified by Awwad: checked Makefile line 26 on 2026-12-12; memcheck uses
+`--leak-check=full --error-exitcode=1 --quiet`. `--quiet` only hides valgrind's banner
+and summary on clean runs; errors and leaks still print and still fail the build, so
+the check isn't weakened.
 
 ### What changed
 - `Makefile`: `VALGRIND` uses exactly the spec'd flags plus `--quiet`. `--quiet` only
