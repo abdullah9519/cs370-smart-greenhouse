@@ -615,6 +615,11 @@ struct gh_store *gh_store_open(const char *dir, const struct gh_store_cfg *cfg)
         rc = recover(st, segs, n);
     }
     free(segs);
+    /* Enforce the disk bound now, not only at the next rotation (matters
+     * when max_segments was lowered between runs). As in rotate(), a failed
+     * unlink is logged and counted only; a failed dir fsync sets FAILED. */
+    if (rc == 0)
+        (void)apply_retention(st);
     if (rc != 0 || st->stats.failed) {
         LOG_ERROR("gh_store_open(%s) failed", dir);
         free_store(st);

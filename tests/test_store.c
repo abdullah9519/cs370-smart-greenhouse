@@ -508,6 +508,50 @@ static void test_retention(void)
     tu_vec_free(&a);
 }
 
+/* Lowering max_segments between runs: the disk bound must hold right after
+ * open, not only after the next rotation. */
+static void test_retention_at_open(void)
+{
+    char dir[600];
+    new_dir(dir, sizeof dir);
+    struct gh_store_cfg c;
+    gh_store_cfg_default(&c);
+    c.seg_max_bytes = 4096;
+    c.max_segments = 10;
+    c.batch_records = 7;
+    c.batch_ms = 0;
+    struct gh_store *st = gh_store_open(dir, &c);
+    CHECK(st != NULL);
+    if (!st)
+        return;
+    CHECK_EQ_INT(append_range(st, 0, 300), 0);
+    CHECK_EQ_INT(gh_store_close(st), 0);
+    CHECK(tu_count_segments(dir) >= 5);
+
+    c.max_segments = 2;
+    st = gh_store_open(dir, &c);
+    CHECK(st != NULL);
+    if (!st)
+        return;
+    struct gh_store_stats s;
+    gh_store_get_stats(st, &s);
+    CHECK(tu_count_segments(dir) <= 2);
+    CHECK(s.segments_deleted > 0);
+    CHECK_EQ_INT(s.next_rec_no, 300);
+    CHECK_EQ_INT(gh_store_close(st), 0);
+
+    struct tu_vec a;
+    struct gh_store_scan_stats ss;
+    CHECK_EQ_INT(tu_scan_all(dir, &a, &ss, 0), 0);
+    CHECK(a.n > 0);
+    if (a.n > 0) {
+        uint64_t first = a.v[0].rec_no;
+        CHECK(first > 0);
+        CHECK(records_ok(&a, first, 300 - first));
+    }
+    tu_vec_free(&a);
+}
+
 /* Truncate inside the last DATA record at every offset: recovery must keep
  * every earlier record, discard exactly the torn bytes, and cover the
  * uncommitted batch with a RECOVERY COMMIT. */
@@ -1143,6 +1187,7 @@ int main(void)
     RUN(test_rotation_exact_fit);
     RUN(test_recovery_rotates);
     RUN(test_retention);
+    RUN(test_retention_at_open);
     RUN(test_torn_every_offset_data);
     RUN(test_torn_every_offset_commit);
     RUN(test_garbage_appended);

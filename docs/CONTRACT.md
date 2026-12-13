@@ -210,8 +210,10 @@ corruption. All integers are little-endian.
   also holds when recovery rotates to fit a RECOVERY COMMIT: the segment a
   killed writer left behind may never have been fsynced, so recovery
   fsyncs it before creating its successor.
-- **Retention.** After a rotation, the oldest segments are deleted until
-  `max_segments` remain (default 64). Then the directory is fsynced.
+- **Retention.** After a rotation, and once at `gh_store_open` (so a
+  lowered `max_segments` takes effect at once), the oldest segments are
+  deleted until `max_segments` remain (default 64). Then the directory is
+  fsynced.
 - **Disk bound.** Disk use is at most `seg_max_bytes × max_segments`, which
   is 64 MiB with the defaults. For scale: 3 sensors at 1 Hz for 48 h is about
   518k DATA records, about 50 MB including COMMITs.
