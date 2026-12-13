@@ -73,7 +73,12 @@ void gh_store_cfg_default(struct gh_store_cfg *cfg);
 struct gh_store *gh_store_open(const char *dir, const struct gh_store_cfg *cfg);
 
 /* Buffer one record. May flush (N reached or T elapsed) and rotate.
- * 0 = buffered (not yet durable), -1 = refused or store FAILED (logged). */
+ *  0 = buffered (not yet durable).
+ * -1 = refused, not buffered: invalid record, store already FAILED, or the
+ *      flush/rotation needed to make room failed (logged).
+ * -2 = accepted into the batch, but the flush it triggered failed and the
+ *      store is now FAILED (logged). The record may or may not be on disk;
+ *      reopen (recovery) decides. Do not count it as dropped. */
 int gh_store_append(struct gh_store *st, const struct gh_msg *m);
 
 /* Flush if the oldest buffered record is older than batch_ms. 0 or -1. */

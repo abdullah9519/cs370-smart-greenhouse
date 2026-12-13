@@ -650,8 +650,10 @@ int gh_store_append(struct gh_store *st, const struct gh_msg *m)
     st->stats.next_rec_no = st->next_rec;
     st->stats.records_appended++;
 
+    /* The record is in the batch now: a failed flush is -2 ("accepted, then
+     * the store FAILED; may or may not be on disk"), not -1 ("refused"). */
     if (st->buf_records >= st->cfg.batch_records || batch_expired(st))
-        return flush_raw(st);
+        return flush_raw(st) == 0 ? 0 : -2;
     return 0;
 }
 

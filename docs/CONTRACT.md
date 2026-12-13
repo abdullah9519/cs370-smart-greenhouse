@@ -193,7 +193,11 @@ corruption. All integers are little-endian.
   T check runs in `gh_store_append` and `gh_store_poll`, so the hub must call
   `gh_store_poll` from its loop.
 - **Durability.** `append` returning 0 means "buffered". A record is durable
-  only once a flush has succeeded.
+  only once a flush has succeeded. `append` returns -1 when the record was
+  refused and not buffered (invalid, store already FAILED, or making room
+  failed). It returns -2 when the record was accepted but the flush it
+  triggered failed and the store is now FAILED. A -2 record may or may not be
+  on disk, so the hub must not count it as dropped.
 - **Creation.** When `gh_store_open` creates the store directory, it fsyncs
   the parent directory (counted in `fsync_dir`) so the new directory entry
   is durable. If that fsync fails, the open fails.

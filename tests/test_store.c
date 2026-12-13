@@ -787,15 +787,20 @@ static void failed_case(enum gh_store_fault kind, const char *expect_log)
     CHECK_EQ_INT(s.records_committed, 12);
 
     gh_store_test_fault(kind, 0, EIO);
-    int failed_at = -1;
+    int failed_at = -1, failed_rc = 0;
     for (uint64_t i = 12; i < 40; i++) {
         struct gh_msg m = tu_msg(i);
-        if (gh_store_append(st, &m) != 0) {
+        int r = gh_store_append(st, &m);
+        if (r != 0) {
             failed_at = (int)i;
+            failed_rc = r;
             break;
         }
     }
     CHECK_EQ_INT(failed_at, 15); /* the 4th append of the batch flushes */
+    /* -2: rec 15 was accepted into the batch, then the flush failed, so it
+     * may or may not be on disk (FSYNC case: it is, see below). */
+    CHECK_EQ_INT(failed_rc, -2);
     gh_store_get_stats(st, &s);
     CHECK(s.failed);
     CHECK(s.write_errors >= 1);
