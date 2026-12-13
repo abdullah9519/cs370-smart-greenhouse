@@ -128,6 +128,50 @@ static int fsync_dir(struct gh_store *st)
     return 0;
 }
 
+/* After mkdir created `dir`, fsync its parent so the new entry survives a
+ * power loss (create_segment only fsyncs `dir` itself). 0 or -1 (logged). */
+static int fsync_parent(struct gh_store *st, const char *dir)
+{
+    size_t len = strlen(dir);
+    while (len > 1 && dir[len - 1] == '/')
+        len--;
+    size_t cut = len;
+    while (cut > 0 && dir[cut - 1] != '/')
+        cut--;
+    char *parent;
+    if (cut == 0)
+        parent = strdup(".");
+    else if (cut == 1)
+        parent = strdup("/");
+    else
+        parent = strndup(dir, cut - 1);
+    if (!parent) {
+        LOG_ERROR("store %s: out of memory (parent path)", dir);
+        return -1;
+    }
+    int rc = -1;
+    char what[64];
+    int fd = open(parent, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0) {
+        int e = errno;
+        snprintf(what, sizeof what, "open(parent of %s)", st->dir);
+        errno = e;
+        log_errno(what);
+    } else if (st_fsync(fd) != 0) {
+        int e = errno;
+        snprintf(what, sizeof what, "fsync(parent of %s)", st->dir);
+        errno = e;
+        log_errno(what);
+    } else {
+        st->stats.fsync_dir++;
+        rc = 0;
+    }
+    if (fd >= 0 && close(fd) != 0)
+        log_errno("close(store parent dir)");
+    free(parent);
+    return rc;
+}
+
 static int cfg_valid(const struct gh_store_cfg *c)
 {
     if (c->seg_max_bytes < GH_STORE_SEG_MIN || c->seg_max_bytes > ((size_t)1 << 30)) {
@@ -501,7 +545,12 @@ struct gh_store *gh_store_open(const char *dir, const struct gh_store_cfg *cfg)
         return NULL;
     }
 
-    if (mkdir(dir, 0755) != 0 && errno != EEXIST) {
+    if (mkdir(dir, 0755) == 0) {
+        if (fsync_parent(st, dir) != 0) {
+            free_store(st);
+            return NULL;
+        }
+    } else if (errno != EEXIST) {
         LOG_ERROR("mkdir(%s): %s", dir, strerror(errno));
         free_store(st);
         return NULL;

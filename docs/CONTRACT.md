@@ -194,6 +194,9 @@ corruption. All integers are little-endian.
   `gh_store_poll` from its loop.
 - **Durability.** `append` returning 0 means "buffered". A record is durable
   only once a flush has succeeded.
+- **Creation.** When `gh_store_open` creates the store directory, it fsyncs
+  the parent directory (counted in `fsync_dir`) so the new directory entry
+  is durable. If that fsync fails, the open fails.
 - **Rotation.** Segments rotate before any record that would not fit
   (`seg_max_bytes`, default 1 MiB). The sequence is: fsync the current
   segment, create the next one with `O_EXCL`, fsync the directory. This

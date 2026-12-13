@@ -222,7 +222,7 @@ static void test_batching_counts(void)
     gh_store_get_stats(st, &s);
     CHECK_EQ_INT(file_size(seg0), 0);
     CHECK_EQ_INT(s.fsync_file, 0);
-    CHECK_EQ_INT(s.fsync_dir, 1); /* seg-0 creation */
+    CHECK_EQ_INT(s.fsync_dir, 2); /* parent (new store dir) + seg-0 creation */
     CHECK_EQ_INT(s.records_committed, 0);
 
     CHECK_EQ_INT(append_range(st, 7, 8), 0);
@@ -846,6 +846,38 @@ static void test_failed_state_fsync_fault(void)
     failed_case(GH_STORE_FAULT_FSYNC, "fsync(segment): Input/output error (errno=5)");
 }
 
+/* Creating the store dir fsyncs its parent (else a power loss can drop the
+ * whole dir entry); reopening an existing dir does not; a failing parent
+ * fsync fails the open. */
+static void test_parent_dir_fsync(void)
+{
+    char dir[600];
+    new_dir(dir, sizeof dir);
+    struct gh_store *st = gh_store_open(dir, NULL);
+    CHECK(st != NULL);
+    if (!st)
+        return;
+    CHECK_EQ_INT(gh_store_close(st), 0);
+
+    st = gh_store_open(dir, NULL); /* exists: no parent fsync, no new segment */
+    CHECK(st != NULL);
+    if (!st)
+        return;
+    struct gh_store_stats s;
+    gh_store_get_stats(st, &s);
+    CHECK_EQ_INT(s.fsync_dir, 0);
+    CHECK_EQ_INT(gh_store_close(st), 0);
+
+    new_dir(dir, sizeof dir);
+    gh_store_test_fault(GH_STORE_FAULT_FSYNC, 0, EIO); /* first fsync = parent */
+    st = gh_store_open(dir, NULL);
+    gh_store_test_fault(GH_STORE_FAULT_NONE, 0, 0);
+    CHECK(st == NULL);
+    if (st)
+        gh_store_close(st);
+    CHECK(log_contains("fsync(parent of"));
+}
+
 static void test_errors(void)
 {
     char dir[600];
@@ -908,6 +940,7 @@ int main(void)
     RUN(test_scan_segment_vanishes);
     RUN(test_failed_state_write_fault);
     RUN(test_failed_state_fsync_fault);
+    RUN(test_parent_dir_fsync);
     RUN(test_errors);
 
     int rc = TEST_REPORT();
