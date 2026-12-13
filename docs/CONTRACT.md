@@ -14,7 +14,7 @@ is **synthesized** and must be labeled `SIMULATED` (and `REPLAY` labeled
 |------------------|-------------------------------------------------------------|
 | Log lines        | `log_set_label("SIMULATED")` in every process using sim data |
 | IPC records      | `backend` byte (offset 8)                                   |
-| Storage records  | backend stored per record, never dropped                    |
+| Storage records  | `gh_msg` stored whole, including `backend` (§5)            |
 | Status file      | `backend=SIMULATED` line, always present                    |
 | CLI / reports    | banner or column showing `gh_backend_name(...)`             |
 
@@ -133,8 +133,9 @@ $GH_RUN_DIR/
 contains at least `backend=SIMULATED|REPLAY|REAL` and a timestamp; other keys
 are defined when the hub is implemented.
 
-**data/.** Every stored record keeps its `backend`; record format is defined
-in the store design (DESIGN.md) when `src/store` is implemented.
+**data/.** Holds the Mechanism D record log: `seg-<n>.log` segment files and a
+`LOCK` file that only the writer locks. Every stored record keeps its `backend`
+inside the embedded `gh_msg`. The format is in section 5.
 
 ## 4. Logging (`include/log.h`) — owner: Awwad
 
@@ -142,3 +143,145 @@ Line format: `YYYY-MM-DDTHH:MM:SS.mmmZ LEVEL component[pid] [LABEL] message`.
 Each process calls `log_init("<component>", "$GH_RUN_DIR/logs/<component>.log")`
 and, when using non-REAL data, `log_set_label(gh_backend_name(backend))`.
 System call failures are logged with `log_errno("call(args)")`.
+
+## 5. Storage (`include/store.h`, `src/store/`) — owner: Awwad
+
+An append-only, segmented record log of `gh_msg` records, kept in
+`$GH_RUN_DIR/data/`. It has one writer (the hub) and any number of readers
+(CLI history, evaluation, soak checker).
+
+### Files
+- `seg-NNNNNNNNNN.log` is a segment. Its number is zero-padded to 10 digits,
+  so sorting by name gives age order. Numbers increase and are never reused.
+- `LOCK` is the file the writer holds `flock(LOCK_EX|LOCK_NB)` on. A second
+  writer is refused. Readers take no lock.
+
+### Record framing
+```
+[len u32 LE][crc u32 LE][payload: len bytes]
+crc = CRC-32 (gh_crc32_update) over the 4 len bytes, then the payload
+```
+`len` must be exactly 88 (DATA) or 32 (COMMIT). Any other value counts as
+corruption. All integers are little-endian.
+
+| kind | payload layout | payload | record |
+|---|---|---:|---:|
+| 1 DATA | kind u8, pad u8×7 (0), rec_no u64, t_append_ns u64, gh_msg wire (64, §1) | 88 | 96 |
+| 2 COMMIT | kind u8, flags u8 (0 NORMAL, 1 RECOVERY), pad u8×6 (0), first_rec u64, last_rec u64, t_commit_ns u64 | 32 | 40 |
+
+- **`rec_no`** is assigned by the store. It is unique and contiguous across
+  all segments and across restarts. It is not the per-sensor `msg.seq`, which
+  restarts whenever a sensor process restarts.
+- **`t_append_ns`** is `CLOCK_REALTIME` at the moment the store buffered the
+  record.
+- **`t_commit_ns`** is `CLOCK_REALTIME` taken right after the `fsync` that made
+  DATA records `first_rec..last_rec` durable. The time is only known once the
+  data is already on disk, so it is written as its own COMMIT record. The
+  COMMIT goes at the start of the next flush, or at close. Readers join it
+  back onto the DATA records.
+- **Latency.** Sample-to-storage latency is `t_commit_ns − msg.t_sample_ns`.
+  Time spent inside the store is `t_commit_ns − t_append_ns`. Both are wall
+  clock, so a clock step can skew them.
+- **RECOVERY COMMIT.** Recovery writes one for DATA that survived a crash
+  without its COMMIT. Its time is the recovery time, so evaluation must
+  exclude these records from latency statistics.
+
+### Writer behavior
+- **Batching.** Records are buffered and then written and `fsync`ed once N
+  records (`batch_records`, 1..1023, default 32) are buffered, or once the
+  oldest buffered record is T ms old (`batch_ms`, default 1000, 0 = off). The
+  T check runs in `gh_store_append` and `gh_store_poll`, so the hub must call
+  `gh_store_poll` from its loop.
+- **Durability.** `append` returning 0 means "buffered". A record is durable
+  only once a flush has succeeded.
+- **Rotation.** Segments rotate before any record that would not fit
+  (`seg_max_bytes`, default 1 MiB). The sequence is: fsync the current
+  segment, create the next one with `O_EXCL`, fsync the directory.
+- **Retention.** After a rotation, the oldest segments are deleted until
+  `max_segments` remain (default 64). Then the directory is fsynced.
+- **Disk bound.** Disk use is at most `seg_max_bytes × max_segments`, which
+  is 64 MiB with the defaults. For scale: 3 sensors at 1 Hz for 48 h is about
+  518k DATA records, about 50 MB including COMMITs.
+- **Counters.** `gh_store_get_stats` reports: fsyncs (file and directory
+  separately), bytes written, batches, records appended and committed,
+  segments created and deleted, write errors, last and max commit latency,
+  and what recovery found.
+
+### Invariants
+1. **No corrupt record is ever returned.** A record is yielded only when all
+   of these hold: `len` is a known size, the CRC matches, the kind and padding
+   are valid, and the embedded `gh_msg_decode` returns 0.
+2. **A record is never split across segments.** All DATA records of a batch
+   land in one segment. Only that batch's COMMIT can land at the start of the
+   next segment. Every segment ends exactly on a record boundary; the one
+   exception is a torn tail on the last segment.
+3. **Only the last segment can be torn.** Every segment is fsynced before
+   its successor is created, and a segment is never written again after that.
+4. **Durable `rec_no` values are contiguous.** The only gap is at the head,
+   from retention. After a crash, writing resumes at last durable + 1.
+5. **Disk use is bounded** as described above.
+6. **Failures are never silent.** A failed `write` or `fsync` is logged with
+   `log_errno` and puts the store in the FAILED state. From then on every
+   call returns -1. The store never retries `fsync`, because on Linux a failed
+   fsync can drop dirty pages. Recovery is `gh_store_close` + `gh_store_open`.
+   The hub keeps running without storage, counts what it drops, and reopens.
+
+### Crash consistency
+| Crash point | Left on disk | After `gh_store_open` (recovery) |
+|---|---|---|
+| Records still buffered | nothing | at most one batch (N records / T ms) lost |
+| During `write()` | a prefix of the batch, possibly cut mid-record | truncated to the last valid record and fsynced; the discarded bytes and the last good rec_no/seq/sensor are logged |
+| After `write`, before `fsync` (power loss) | any suffix since the last fsync may be missing or garbage | same as the row above |
+| After `fsync`, before COMMIT | DATA without a commit time | a RECOVERY COMMIT is written |
+| During rotation | the new segment may be missing | the old segment was already fsynced, so nothing is lost |
+| During retention | the old segment is present or gone | both states are valid |
+
+Only the last segment is scanned and repaired on open. If it holds no DATA,
+older segments are read to find the last `rec_no`. Older segments are never
+modified. If one is corrupt, readers skip its remainder and log a WARN.
+
+### Reading: `gh_store_scan(dir, opts, cb, ctx, stats)`
+- **What it yields.** Records with `t_from ≤ msg.t_sample_ns < t_to`, in
+  `rec_no` order. Each one carries `seg_no`, `t_append_ns`, and, once joined,
+  `t_commit_ns`, `commit_seg_no` and `commit_flags`. `commit_flags` is
+  NORMAL, RECOVERY, or −1 for unknown.
+- **Snapshot.** The segment list is taken once, at the start. Segments
+  created after that are not read.
+- **Live writer.** A bad or incomplete tail in the **last** listed segment is
+  treated as a write in progress: DEBUG log, `tail_incomplete` counter. A bad
+  record in any other segment is real corruption: WARN log,
+  `corrupt_records` counter, and the rest of that segment is skipped.
+- **Retention race.** A listed segment that is gone when the scan reaches it
+  (`ENOENT`) was deleted by retention. It is skipped silently and counted in
+  `segments_vanished`.
+- **COMMIT join.** DATA records wait in a FIFO until their COMMIT arrives.
+  The FIFO carries over across segments, because a COMMIT can land at the
+  start of the next one.
+  - The capacity must be at least `batch_records + 1`. The default is 1024,
+    and the writer rejects `batch_records > 1023`, so the default always
+    satisfies this.
+  - On overflow, the oldest record is yielded with `commit_flags = −1` and
+    `pending_overflow` is incremented.
+  - Records still pending at the end of the scan (for example the newest
+    batch of a live writer) are yielded with −1 and counted in
+    `commit_unknown`.
+
+### Tests (`tests/test_store.c`, `tests/test_store_crash.c`)
+The tests cover:
+- round trip and time-range filtering;
+- batching counters;
+- rotation, including the record-boundary and cross-segment join checks and
+  an exact-fit segment;
+- retention;
+- a truncated tail at every offset inside the last DATA record and inside
+  the last COMMIT record;
+- three kinds of appended garbage;
+- corruption in an older segment;
+- a segment vanishing mid-scan;
+- the FAILED state, using injected write and fsync faults;
+- kill -9 of a writing child, 20 times;
+- a live reader running against a live writer.
+
+Fault injection uses `gh_store_test_fault()`. It exists only when compiled
+with `-DGH_STORE_TEST_HOOKS`, which the Makefile sets for test builds only.
+The product library `build/libgh.a` contains no hook symbol.
