@@ -1,0 +1,5 @@
+-std=c17
+-Iinclude
+-D_DEFAULT_SOURCE
+-Wall
+-Wextra

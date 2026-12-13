@@ -1,0 +1,98 @@
+# cs370-smart-greenhouse build. All outputs go to build/.
+CC      := gcc
+# _DEFAULT_SOURCE (not _GNU_SOURCE): exposes SOCK_CLOEXEC, accept4, pipe2,
+# signalfd for the hub/supervisor while keeping the POSIX strerror_r.
+CPPFLAGS := -Iinclude -D_DEFAULT_SOURCE
+CFLAGS  := -std=c17 -Wall -Wextra -Werror -O2 -g
+DEPFLAGS = -MMD -MP
+LDLIBS  := -lm
+
+# Sanitizer compiler: gcc if its libasan/libubsan runtime links on this machine,
+# else clang (the CS lab RHEL image ships gcc without libasan). Override with
+# `make asan ASAN_CC=...`. Probed only when the asan goal is requested.
+ifneq ($(filter asan,$(MAKECMDGOALS)),)
+ASAN_PROBE = printf 'int main(void){return 0;}\n' | $(1) -fsanitize=address,undefined \
+             -x c - -o /dev/null >/dev/null 2>&1 && echo $(1)
+ifndef ASAN_CC
+ASAN_CC := $(firstword $(shell $(call ASAN_PROBE,gcc)) $(shell $(call ASAN_PROBE,clang)) \
+                       NO_SANITIZER_CAPABLE_COMPILER)
+endif
+endif
+
+ASAN_CFLAGS := -std=c17 -Wall -Wextra -Werror -O1 -g -fno-omit-frame-pointer \
+               -fsanitize=address,undefined -fno-sanitize-recover=all
+ASAN_LDFLAGS := -fsanitize=address,undefined
+
+VALGRIND := valgrind --leak-check=full --error-exitcode=1 --quiet
+
+BUILD   := build
+LIB_SRC := $(wildcard src/*/*.c)
+TEST_SRC := $(wildcard tests/test_*.c)
+TEST_NAMES := $(patsubst tests/%.c,%,$(TEST_SRC))
+
+OBJ       := $(patsubst %.c,$(BUILD)/obj/%.o,$(LIB_SRC))
+LIB       := $(BUILD)/libgh.a
+TESTS     := $(addprefix $(BUILD)/tests/,$(TEST_NAMES))
+
+ASAN_OBJ   := $(patsubst %.c,$(BUILD)/asan/obj/%.o,$(LIB_SRC))
+ASAN_LIB   := $(BUILD)/asan/libgh.a
+ASAN_TESTS := $(addprefix $(BUILD)/asan/tests/,$(TEST_NAMES))
+
+.PHONY: all test asan memcheck soakcheck clean
+.DELETE_ON_ERROR:
+
+all: $(LIB) $(TESTS)
+
+# ---- normal build ----
+$(BUILD)/obj/%.o: %.c
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(DEPFLAGS) -c $< -o $@
+
+$(LIB): $(OBJ)
+	@mkdir -p $(@D)
+	ar rcs $@ $^
+
+$(BUILD)/tests/%: $(BUILD)/obj/tests/%.o $(LIB)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $< $(LIB) $(LDLIBS) -o $@
+
+# ---- sanitizer build ----
+$(BUILD)/asan/obj/%.o: %.c
+	@mkdir -p $(@D)
+	$(ASAN_CC) $(CPPFLAGS) $(ASAN_CFLAGS) $(DEPFLAGS) -c $< -o $@
+
+$(ASAN_LIB): $(ASAN_OBJ)
+	@mkdir -p $(@D)
+	ar rcs $@ $^
+
+$(BUILD)/asan/tests/%: $(BUILD)/asan/obj/tests/%.o $(ASAN_LIB)
+	@mkdir -p $(@D)
+	$(ASAN_CC) $(ASAN_CFLAGS) $(ASAN_LDFLAGS) $< $(ASAN_LIB) $(LDLIBS) -o $@
+
+# Keep test objects (otherwise make treats them as intermediates and deletes them).
+.SECONDARY: $(patsubst %.c,$(BUILD)/obj/%.o,$(TEST_SRC)) \
+            $(patsubst %.c,$(BUILD)/asan/obj/%.o,$(TEST_SRC))
+
+# ---- run targets ----
+test: $(TESTS)
+	@set -e; for t in $(TESTS); do echo "== $$t"; $$t; done; \
+	echo "== all $(words $(TESTS)) test binaries passed"
+
+asan: $(ASAN_TESTS)
+	@echo "== sanitizer compiler: $(ASAN_CC)"
+	@set -e; for t in $(ASAN_TESTS); do echo "== $$t (asan+ubsan)"; $$t; done; \
+	echo "== all $(words $(ASAN_TESTS)) asan test binaries passed"
+
+memcheck: $(TESTS)
+	@set -e; for t in $(TESTS); do echo "== valgrind $$t"; $(VALGRIND) $$t; done; \
+	echo "== all $(words $(TESTS)) test binaries clean under valgrind"
+
+soakcheck:
+	@echo "TODO: soakcheck not implemented yet (scripts/soak, owner: Awwad)"
+
+clean:
+	rm -rf $(BUILD)
+
+-include $(OBJ:.o=.d) $(ASAN_OBJ:.o=.d) \
+         $(patsubst %.c,$(BUILD)/obj/%.d,$(TEST_SRC)) \
+         $(patsubst %.c,$(BUILD)/asan/obj/%.d,$(TEST_SRC))
