@@ -14,8 +14,12 @@ environment may need attention.
 ## Team
 
 - Abdullah Alshahrani
-- Andrew Roberts
 - Awwad Alsubhi
+
+Andrew Roberts was originally on the team but became unresponsive and holds
+all of the hardware. The system now runs on plain Linux with a **simulated**
+sensor backend behind a hardware abstraction layer; all synthesized data is
+labeled SIMULATED in logs, storage, status output, and reports.
 
 ## Current Status
 
