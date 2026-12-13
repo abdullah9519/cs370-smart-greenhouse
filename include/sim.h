@@ -35,10 +35,10 @@
  *      three workers (given by the supervisor), so they share one greenhouse.
  *   2. sim_add_event() for each extra (e.g. CLI-injected) event, in the SAME
  *      order in every worker and after every restart. Results depend on the
- *      insertion order (last-bit floating point). Planned: one shared events
- *      file in the run directory, read top to bottom, events named with
- *      sim_event_name()/sim_event_lookup(), never by enum number. That file
- *      is a run-directory contract change and needs Awwad's agreement first.
+ *      insertion order (last-bit floating point). Done in B2 by the shared,
+ *      append-only $GH_RUN_DIR/events.txt, read top to bottom, events named
+ *      with sim_event_name()/sim_event_lookup(), never by enum number:
+ *      see evfile.h and docs/CONTRACT.md §3.
  *   3. Each period: t = simulated seconds since the shared epoch, never going
  *      backwards; rc = sim_measure(&s, my_sensor, t, &m).
  *        rc == 1: set m.seq (counter, +1 per record SENT) and m.t_sample_ns
@@ -130,8 +130,8 @@ enum sim_scenario {
  * then sim_add_event calls in call order). Floating-point sums can differ in
  * the last bit if that order changes, so bit-identical reproducibility needs
  * the same seed, parameters, events in the same insertion order, platform
- * and build. (Keeping several processes' event lists in step is B2's job:
- * see "How a sensor worker (B2) is expected to use this API" at the top.)
+ * and build. (Several processes' event lists are kept in step by the shared
+ * events file, evfile.h; see also the worker steps at the top.)
  *
  * Sensor-fault events (unplug, missing, stuck, spike, drift) target ONE
  * sensor and change only what that sensor REPORTS, never the true

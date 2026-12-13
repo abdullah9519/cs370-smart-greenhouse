@@ -26,7 +26,11 @@ ASAN_LDFLAGS := -fsanitize=address,undefined
 VALGRIND := valgrind --leak-check=full --error-exitcode=1 --quiet
 
 BUILD   := build
-LIB_SRC := $(wildcard src/*/*.c)
+# Product binaries: src/<dir>/main_<name>.c -> build/bin/gh_<name>. They are
+# kept out of the library so libgh.a never contains a main().
+BIN_SRC := $(wildcard src/*/main_*.c)
+BIN_NAMES := $(patsubst main_%.c,gh_%,$(notdir $(BIN_SRC)))
+LIB_SRC := $(filter-out $(BIN_SRC),$(wildcard src/*/*.c))
 TEST_SRC := $(wildcard tests/test_*.c)
 TEST_NAMES := $(patsubst tests/%.c,%,$(TEST_SRC))
 
@@ -45,10 +49,13 @@ ASAN_OBJ   := $(patsubst %.c,$(BUILD)/asan/obj/%.o,$(LIB_SRC))
 ASAN_LIB   := $(BUILD)/asan/libgh.a
 ASAN_TESTS := $(addprefix $(BUILD)/asan/tests/,$(TEST_NAMES))
 
+BINS      := $(addprefix $(BUILD)/bin/,$(BIN_NAMES))
+ASAN_BINS := $(addprefix $(BUILD)/asan/bin/,$(BIN_NAMES))
+
 .PHONY: all test asan memcheck soakcheck clean
 .DELETE_ON_ERROR:
 
-all: $(LIB) $(TESTS)
+all: $(LIB) $(BINS) $(TESTS)
 
 # ---- normal build ----
 $(BUILD)/obj/%.o: %.c
@@ -85,21 +92,39 @@ $(BUILD)/asan/tests/%: $(BUILD)/asan/obj/tests/%.o $(ASAN_LIB)
 	@mkdir -p $(@D)
 	$(ASAN_CC) $(ASAN_CFLAGS) $(ASAN_LDFLAGS) $< $(ASAN_LIB) $(LDLIBS) -o $@
 
-# Keep test objects (otherwise make treats them as intermediates and deletes them).
+# ---- product binaries (normal: product library; asan: asan library) ----
+# $(1) = binary name (gh_x), $(2) = its main source file.
+define BIN_RULES
+$(BUILD)/bin/$(1): $(BUILD)/obj/$(2:.c=.o) $(LIB)
+	@mkdir -p $$(@D)
+	$(CC) $(CFLAGS) $$< $(LIB) $(LDLIBS) -o $$@
+
+$(BUILD)/asan/bin/$(1): $(BUILD)/asan/obj/$(2:.c=.o) $(ASAN_LIB)
+	@mkdir -p $$(@D)
+	$$(ASAN_CC) $(ASAN_CFLAGS) $(ASAN_LDFLAGS) $$< $(ASAN_LIB) $(LDLIBS) -o $$@
+endef
+$(foreach s,$(BIN_SRC),$(eval $(call BIN_RULES,$(patsubst main_%.c,gh_%,$(notdir $(s))),$(s))))
+
+# Keep test and binary objects (otherwise make treats them as intermediates
+# and deletes them).
 .SECONDARY: $(patsubst %.c,$(BUILD)/testobj/%.o,$(TEST_SRC)) \
-            $(patsubst %.c,$(BUILD)/asan/obj/%.o,$(TEST_SRC))
+            $(patsubst %.c,$(BUILD)/asan/obj/%.o,$(TEST_SRC)) \
+            $(patsubst %.c,$(BUILD)/obj/%.o,$(BIN_SRC)) \
+            $(patsubst %.c,$(BUILD)/asan/obj/%.o,$(BIN_SRC))
 
 # ---- run targets ----
-test: $(TESTS)
+# Tests that exec a product binary find it from their own path
+# (build/tests -> build/bin, build/asan/tests -> build/asan/bin).
+test: $(TESTS) $(BINS)
 	@set -e; for t in $(TESTS); do echo "== $$t"; $$t; done; \
 	echo "== all $(words $(TESTS)) test binaries passed"
 
-asan: $(ASAN_TESTS)
+asan: $(ASAN_TESTS) $(ASAN_BINS)
 	@echo "== sanitizer compiler: $(ASAN_CC)"
 	@set -e; for t in $(ASAN_TESTS); do echo "== $$t (asan+ubsan)"; $$t; done; \
 	echo "== all $(words $(ASAN_TESTS)) asan test binaries passed"
 
-memcheck: $(TESTS)
+memcheck: $(TESTS) $(BINS)
 	@set -e; for t in $(TESTS); do echo "== valgrind $$t"; $(VALGRIND) $$t; done; \
 	echo "== all $(words $(TESTS)) test binaries clean under valgrind"
 
@@ -111,4 +136,6 @@ clean:
 
 -include $(OBJ:.o=.d) $(TOBJ:.o=.d) $(ASAN_OBJ:.o=.d) \
          $(patsubst %.c,$(BUILD)/testobj/%.d,$(TEST_SRC)) \
-         $(patsubst %.c,$(BUILD)/asan/obj/%.d,$(TEST_SRC))
+         $(patsubst %.c,$(BUILD)/asan/obj/%.d,$(TEST_SRC)) \
+         $(patsubst %.c,$(BUILD)/obj/%.d,$(BIN_SRC)) \
+         $(patsubst %.c,$(BUILD)/asan/obj/%.d,$(BIN_SRC))

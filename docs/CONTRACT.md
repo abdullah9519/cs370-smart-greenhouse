@@ -67,6 +67,43 @@ versions are rejected, not guessed at.
 (`AF_UNIX`, `SOCK_SEQPACKET`). One record per packet, exactly 64 bytes;
 any other packet length is `E_LEN`.
 
+**Sender behavior (`src/sensors/uplink.c`).** *Proposed (B2), pending
+Awwad.*
+- The worker only sends; the hub never replies. There is no handshake. The
+  hub learns the sensor from `sensor_id`.
+- Sends never block (`MSG_DONTWAIT`). Records wait in a fixed queue of 256.
+  When it is full, the **oldest** record is dropped and counted.
+- Connect retries back off from 100 ms, doubling up to 5 s, forever. A
+  worker never exits because the hub is missing. On reconnect, the queued
+  records are sent oldest first.
+- A connection that dies within 10 s of `connect()` succeeding is
+  **short-lived** and counts as a failed attempt: the backoff keeps growing
+  (a hub that accepts and drops connections is not hammered once per
+  record). Only a connection that stayed up 10 s resets the backoff; when
+  such a connection drops, the worker reconnects at once. Repeated send
+  errors and reconnects are rate-limited in the log (first 3 in full, then
+  one line a minute with a suppressed count).
+- **Delivery.** `send()` accepting a record only means the kernel queued it
+  in the socket. It is not storage: records the hub has not read when its
+  end closes are lost (they still count as sent by the worker).
+- **seq**: +1 for every record the simulator produced for sending, from 0
+  in each worker process. A missing sample (sim fault `missing`) produces no
+  record and uses no seq.
+  - A **reconnect** of a running worker keeps seq (no reset).
+  - A **worker restart** resets seq to 0 (always on a new connection).
+    Records still queued in a worker that is killed are lost and leave **no**
+    gap in seq, because the new process starts again at 0.
+  - So, within one worker process, a gap in seq at the hub means transport
+    loss only (queue overflow, or records in a dead socket). Missing samples
+    and slots that fell due while no worker ran show as time gaps (expected
+    period vs received).
+  - The hub should keep seq per connection and treat seq 0 on a new
+    connection as a new worker process. (Proposed: identify the process with
+    `SO_PEERCRED`, because a restarted worker's seq 0 can itself be lost to
+    queue overflow.)
+- `t_sample_ns` is CLOCK_REALTIME read right after the worker wakes for the
+  sample, never the simulated time.
+
 ## 2. Analysis API (`include/analysis.h`) — owner: Abdullah
 
 ```c
@@ -84,6 +121,17 @@ hub or supervisor sees a sensor process change state, e.g. died → FAULT,
 restarted → OK) / `tick` (~1 Hz, `CLOCK_REALTIME` ns) → `report` any time
 after `init` → `free` once at shutdown. `free` is safe without `init`.
 Functions do not block and do no I/O except logging.
+
+**Process health vs sensor health.** *Proposed (B2), pending Awwad. This
+replaces "restarted → OK" above once agreed.* A worker process can be
+healthy while its sensor is not (an unplugged sensor sends FAULT records;
+missing samples send nothing). A restarted worker can also be restarted in
+the middle of an unplug. So:
+- process died → `analysis_sensor_health(s, FAULT)` (as now);
+- process restarted → **no** OK call. The sensor's health comes from the
+  `status` of its records, starting with the first record of the new
+  process (which is FAULT again if the unplug is still active);
+- data silence with a live heartbeat (§3) is staleness, not a dead process.
 
 **Diagnoses** (`enum gh_diag`, exact):
 `GH_DIAG_SOIL_DRYING`, `GH_DIAG_HEAT_STRESS`, `GH_DIAG_SENSOR_SUSPECT`,
@@ -123,9 +171,12 @@ Root is `$GH_RUN_DIR`, default `./run`. Created by the supervisor at startup.
 $GH_RUN_DIR/
   hub.sock        AF_UNIX SOCK_SEQPACKET listening socket (hub)
   status          current status, key=value text, one per line
+  sim.conf        run configuration for the SIMULATED sensor workers (below)
+  events.txt      shared, append-only list of injected events (below)
   data/           custom storage layer (Mechanism D) segment files
   logs/           one <component>.log per process (hub.log, supervisor.log,
-                  sensor-soil.log, ...), appended, O_APPEND
+                  sensor-soil.log, sensor-climate.log, sensor-light.log),
+                  appended, O_APPEND
 ```
 
 **status file.** Written by the hub to `status.tmp` then `rename()`d over
@@ -136,6 +187,191 @@ are defined when the hub is implemented.
 **data/.** Holds the Mechanism D record log: `seg-<n>.log` segment files and a
 `LOCK` file that only the writer locks. Every stored record keeps its `backend`
 inside the embedded `gh_msg`. The format is in section 5.
+
+### events.txt: shared injected events (B2)
+Code: `include/evfile.h`, `src/sensors/evfile.c` (owner: Abdullah).
+
+**Status.** Awwad proposed this events file and its line format to Abdullah
+in a text message and asked him to document it here. That message is the
+only record; Awwad has not yet reviewed this section in the repository. The
+**format** below (file name, header line, the six fields and their meaning)
+is Awwad's proposal. The **reading and writing rules** after it (ordering,
+partial and torn lines, invalid/rejected lines, retroactive events,
+polling, rewrites, file errors, writer locking) were added by Abdullah in B2
+and are *proposed, pending Awwad*.
+
+Format (Awwad's proposal):
+
+```
+# gh-events v1: type target start_s end_s mag prob
+heat none 118800 154800 10 0
+unplug SOIL 72000 72600 0 0
+```
+- Whitespace-separated, exactly 6 fields, at most 255 bytes per line.
+  `type` is a `sim_event_name()` (`heat lowlight clearsky dryair water
+  unplug missing stuck spike drift`). `target` is `none` for environment
+  events, else a `gh_sensor_name()`: `SOIL`, `CLIMATE` or `LIGHT`, spelled
+  exactly. Times are elapsed **simulated** seconds since sim t = 0, with the
+  window `[start_s, end_s)`. `mag` and `prob` are as in `struct sim_event`
+  (`include/sim.h`).
+
+Rules (*proposed by Abdullah, B2, pending Awwad*):
+- **Append-only.** The supervisor creates the file with only the header at
+  the start of a run (`evfile_create`: tmp + fsync + rename). Nobody edits,
+  truncates or replaces it during a run.
+- **Writers** (the CLI) append only through `evfile_append`: one line on an
+  `O_APPEND` descriptor under `flock(LOCK_EX)`, short and interrupted writes
+  completed, then `fsync`. The lock serialises writers, so a line is never
+  interleaved with another writer's even if it needs several `write()`s;
+  readers take no lock, because they only consume complete lines.
+- **Torn lines.** If the file does not end in `\n` (a writer crashed or a
+  write failed midway), the next `evfile_append` first writes
+  ` !torn-append\n`. The fragment becomes ONE invalid line (never merged
+  with the next event, and a truncated number in it can never be read as a
+  different valid event). A failed append returns -1 and must be retried.
+- **Order and duplicates.** Every worker applies `sim_init(scenario, seed)`,
+  then each line in file order through `sim_add_event`: at startup, after a
+  restart, and when polling. A line is identified by its position, and a
+  consumed byte is never read again, so no event is applied twice. Each
+  worker's event table is therefore a pure function of (scenario, file
+  contents), and all workers and restarts agree.
+- **Incomplete line** (no `\n` yet): waits, and is applied once complete.
+- **Blank lines and `#` lines** are ignored. If line 1 starts with
+  `# gh-events v`, it must say `v1`, or the whole file is refused (ERROR).
+- **Invalid line** (does not parse, or is over 255 bytes): WARN, counted,
+  skipped. **Rejected line** (parses, but `sim_event_check` refuses it:
+  table full at `SIM_MAX_EVENTS` = 16 including scenario events, an
+  overlapping fault on the same sensor, heat headroom, ranges): WARN with
+  the reason, counted, skipped. Every worker rejects the same lines.
+- **Retroactive event** (`start_s` before the current simulated time):
+  still applied, with a WARN, because deciding by "now" would make workers
+  disagree. Refusing them is the CLI's job; it should require `start_s` at
+  least `speed` simulated seconds (one wall second of polling lag) plus a
+  few periods ahead of now.
+- **Polling.** Each worker polls at every wake (at most 1 s apart): one
+  `stat()`, and it reads new bytes only when the size grew. Workers may
+  apply a new line up to ~1 s apart, which is harmless for future events.
+- **Contract broken.** If the file shrinks, gets a new inode, or is
+  deleted after being read, the worker logs an ERROR and rebuilds its
+  simulator from scratch. It then equals a freshly started worker.
+- **File errors** other than "does not exist yet" are logged with
+  `log_errno` (once per errno). The current table is kept, and the read is
+  retried at the next poll.
+
+### sim.conf: SIMULATED run configuration
+*Proposed (B2), pending Awwad*, including the optional `boot_id` key. Code:
+`include/simconf.h`, `src/sensors/simconf.c`.
+
+```
+# gh-simconf v1 (SIMULATED run configuration; written by the supervisor)
+version=1
+backend=SIMULATED
+scenario=normal
+seed=42
+speed=1
+epoch_mono_ns=123456789000
+epoch_real_ns=1765530000000000000
+period_ms_soil=5000
+period_ms_climate=1000
+period_ms_light=1000
+boot_id=0f3c2a51-8e4d-4b7e-9a10-3d2b1c0e9f88
+```
+- Written by the supervisor at the start of a run, **before** it starts the
+  workers, with `simconf_write_atomic` (tmp + fsync + rename + directory
+  fsync). Workers read it once at startup.
+- **One run, one sim.conf.** A supervisor that restarts and continues the
+  same run must keep the existing `sim.conf` (same epoch, scenario, seed,
+  speed) and never rewrite it: workers already running keep their copy, so
+  restarted workers would otherwise live on a different timeline. A new
+  `sim.conf` means a new run (new `events.txt` too).
+- The format is strict `key=value`: unknown, duplicate or missing keys are
+  errors, as are numbers that are not plain decimal digits. The
+  `period_ms_*` keys are optional (defaults 5000/1000/1000, range
+  100..60000).
+- `backend` must be `SIMULATED` (the B2 workers implement no other), so the
+  file itself is labeled.
+- `scenario`: a `sim_scenario_name()`. `seed`: u64. All three workers use
+  the same values, so they share one simulated greenhouse.
+- `epoch_mono_ns`: CLOCK_MONOTONIC at sim t = 0, the scheduling clock that
+  every process on this boot shares. `epoch_real_ns`: CLOCK_REALTIME at the
+  same moment; it only labels the run (logs, ground-truth alignment).
+  The epoch may lie up to 60 s in the future (a synchronised start: workers
+  heartbeat and wait, and the first sample is slot 0). More than 60 s ahead
+  is a configuration error (exit 2).
+- `boot_id` (optional): `/proc/sys/kernel/random/boot_id` of the boot on
+  which `epoch_mono_ns` was read, lower-case UUID. CLOCK_MONOTONIC restarts
+  at every boot, so a worker refuses (exit 2) a `sim.conf` whose `boot_id`
+  is not the current boot's. Without `boot_id`, a worker only WARNs when the
+  two epochs disagree with the two clocks by more than 5 min (a stepped wall
+  clock or a suspend can also do that). The supervisor should write it
+  (`simconf_local_boot_id`).
+- `speed`: an **integer** 1..3600, in simulated seconds per wall second.
+  1 = real time; anything higher is an accelerated run. Slot k of a sensor
+  is due at `epoch_mono_ns + k·period` and simulates
+  `t = k·period_ms·speed` ms, an exact integer, so the same simulated
+  instant gives bit-identical readings in every worker, at any period and
+  after any restart. `t_sample_ns` stays CLOCK_REALTIME even in accelerated
+  runs, so the hub/analysis must read `speed` to interpret rates.
+  The simulated timeline ends at 400 simulated days (workers exit 3), so a
+  48-hour wall-clock run (the soak) needs `speed` <= 200.
+
+### Sensor worker processes
+*Proposed (B2), pending Awwad.* Code: `include/sensor.h`,
+`src/sensors/sensor.c`, binary `build/bin/gh_sensor`.
+
+- **Invocation.** `gh_sensor <SOIL|CLIMATE|LIGHT>` (exact upper case, as in
+  `events.txt`; anything else is exit 2), one process per sensor.
+  Env `GH_RUN_DIR` (default `./run`). The worker never forks and opens every
+  fd close-on-exec. It logs to `logs/sensor-<soil|climate|light>.log` with
+  the `[SIMULATED]` label.
+- **Heartbeat** (liveness, separate from data). The supervisor creates one
+  pipe per worker and passes the write end's number in `GH_HEARTBEAT_FD`.
+  The worker writes one byte at every loop wake, **at least once a second**,
+  no matter what the sensor reports (unplug, missing) or whether the hub is
+  up. The supervisor should treat no byte for ~5 s as a hung worker. EOF on
+  the pipe means the worker exited. Without `GH_HEARTBEAT_FD` there is no
+  heartbeat and no supervision check (manual runs, tests).
+- **Liveness is not sensor health.** The heartbeat says the worker's loop
+  runs. Whether the sensor works is in the records' `status` (an unplugged
+  sensor sends FAULT records; missing samples send nothing) while the
+  heartbeat continues.
+- **Supervisor obligations** (so a dead supervisor leaves no orphan):
+  - create every heartbeat pipe with `pipe2(O_CLOEXEC)`;
+  - in the child, keep **only** that worker's write end across `exec`
+    (e.g. `dup2` it to a fixed fd, which clears close-on-exec on the copy)
+    and close every other descriptor; the read end must exist only in the
+    supervisor;
+  - `fork` + `exec` the worker directly (no shell in between), so the
+    worker's parent is the supervisor.
+- **Worker side.** `GH_HEARTBEAT_FD` must be an open pipe opened for
+  writing; the read end (wrong direction) is a configuration error (exit 2).
+  A supervised worker stops with exit 0 when the heartbeat write fails with
+  EPIPE (supervisor's read end closed), **or** when its parent process
+  changes (`getppid()` differs from startup). The second check catches a
+  supervisor that died while a leaked read end kept the pipe open; it
+  cannot see a supervisor that died before the worker read its parent pid.
+- **Exit codes.**
+
+  | code | meaning | supervisor |
+  |---|---|---|
+  | 0 | clean stop: SIGTERM/SIGINT, or heartbeat pipe closed | none |
+  | 1 | unexpected runtime failure | restart with backoff |
+  | 0 | (also) stop requested during startup, before the first sample | none |
+  | 2 | configuration error (argv, env, sim.conf, path length, heartbeat fd missing / not a pipe / not writable, `boot_id` of another boot, epoch more than 60 s in the future) | do not restart in a loop; log it |
+  | 3 | simulated timeline exhausted (past 400 simulated days) | do not restart |
+- **Signals.** SIGTERM/SIGINT stop it cleanly: it flushes what it can
+  without blocking, closes the socket (the hub sees EOF) and the heartbeat
+  pipe, and logs a final stats line. The handlers are installed first thing
+  in `main`; a stop that arrives during startup is honoured before the first
+  sample (exit 0). Only a signal in the few microseconds between `exec` and
+  that point still has its default action. SIGPIPE and SIGHUP are ignored.
+- **Logged evidence for the soak.** A startup line (scenario, seed, speed,
+  period, events, current injected fault; the sensor state is "UNKNOWN until
+  the first sample"). Injected fault windows beginning and ending. Sensor
+  FAULT / OK-again / missing-run transitions. A stats line every 10 min
+  (slots, records, missing, skipped, sent, queued, dropped, connects, events,
+  heartbeats, `rss_kb`). Repeating errors are rate-limited (measure/encode
+  errors: first, then one a minute with a suppressed count).
 
 ## 4. Logging (`include/log.h`) — owner: Awwad
 
