@@ -382,6 +382,69 @@ static void test_rotation_exact_fit(void)
     tu_vec_free(&a);
 }
 
+/* Crash with a full last segment whose last DATA has no COMMIT: recovery
+ * must rotate to fit the RECOVERY COMMIT, and must fsync the old segment
+ * before leaving it (a dead writer may have left it unsynced), or a power
+ * loss could tear a segment that is no longer the last one. */
+static void test_recovery_rotates(void)
+{
+    char dir[600], p0[700], p1[700];
+    new_dir(dir, sizeof dir);
+    struct gh_store_cfg c;
+    gh_store_cfg_default(&c);
+    c.seg_max_bytes = GH_STORE_DATA_REC_SIZE +
+                      30 * (GH_STORE_COMMIT_REC_SIZE + GH_STORE_DATA_REC_SIZE); /* 4176 */
+    c.batch_records = 1;
+    c.batch_ms = 0;
+    struct gh_store *st = gh_store_open(dir, &c);
+    CHECK(st != NULL);
+    if (!st)
+        return;
+    CHECK_EQ_INT(append_range(st, 0, 31), 0); /* seg 0 full; rec 30 uncovered */
+    tu_seg_path(p0, sizeof p0, dir, 0);
+    tu_seg_path(p1, sizeof p1, dir, 1);
+    unsigned char *snap = NULL;
+    size_t len = 0;
+    CHECK_EQ_INT(tmp_slurp(p0, &snap, &len), 0);
+    CHECK_EQ_INT(gh_store_close(st), 0);
+    if (!snap)
+        return;
+    /* Simulate the crash: no final COMMIT anywhere. */
+    CHECK_EQ_INT(unlink(p1), 0);
+    CHECK_EQ_INT(tmp_write_file(p0, snap, len), 0);
+    free(snap);
+
+    st = gh_store_open(dir, &c);
+    CHECK(st != NULL);
+    if (!st)
+        return;
+    struct gh_store_stats s;
+    gh_store_get_stats(st, &s);
+    CHECK_EQ_INT(s.recovered_bytes_discarded, 0);
+    CHECK_EQ_INT(s.cur_seg_no, 1);
+    CHECK_EQ_INT(s.next_rec_no, 31);
+    CHECK_EQ_INT(s.fsync_file, 2); /* seal seg 0 before rotating + RECOVERY COMMIT */
+    CHECK_EQ_INT(gh_store_close(st), 0);
+    CHECK_EQ_INT(file_size(p0), (off_t)c.seg_max_bytes);
+
+    int nseg = 0;
+    CHECK(segments_tile(dir, c.seg_max_bytes, &nseg));
+    CHECK_EQ_INT(nseg, 2);
+    struct tu_vec a;
+    struct gh_store_scan_stats ss;
+    CHECK_EQ_INT(tu_scan_all(dir, &a, &ss, 0), 0);
+    CHECK(records_ok(&a, 0, 31));
+    CHECK_EQ_INT(ss.corrupt_records + ss.tail_incomplete, 0);
+    int flags_ok = 1;
+    for (size_t k = 0; k < a.n; k++)
+        flags_ok &= a.v[k].commit_flags ==
+                    (k < 30 ? GH_STORE_COMMIT_NORMAL : GH_STORE_COMMIT_RECOVERY);
+    CHECK(flags_ok);
+    if (a.n == 31)
+        CHECK(a.v[30].commit_seg_no == 1 && a.v[30].seg_no == 0);
+    tu_vec_free(&a);
+}
+
 static void test_retention(void)
 {
     char dir[600];
@@ -836,6 +899,7 @@ int main(void)
     RUN(test_batching_counts);
     RUN(test_rotation_and_commit_join);
     RUN(test_rotation_exact_fit);
+    RUN(test_recovery_rotates);
     RUN(test_retention);
     RUN(test_torn_every_offset_data);
     RUN(test_torn_every_offset_commit);

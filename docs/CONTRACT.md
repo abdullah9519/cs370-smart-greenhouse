@@ -196,7 +196,10 @@ corruption. All integers are little-endian.
   only once a flush has succeeded.
 - **Rotation.** Segments rotate before any record that would not fit
   (`seg_max_bytes`, default 1 MiB). The sequence is: fsync the current
-  segment, create the next one with `O_EXCL`, fsync the directory.
+  segment, create the next one with `O_EXCL`, fsync the directory. This
+  also holds when recovery rotates to fit a RECOVERY COMMIT: the segment a
+  killed writer left behind may never have been fsynced, so recovery
+  fsyncs it before creating its successor.
 - **Retention.** After a rotation, the oldest segments are deleted until
   `max_segments` remain (default 64). Then the directory is fsynced.
 - **Disk bound.** Disk use is at most `seg_max_bytes × max_segments`, which

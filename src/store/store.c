@@ -27,6 +27,7 @@ struct gh_store {
     int segfd;
     uint64_t seg_no;
     size_t seg_bytes;
+    bool seg_unsynced;        /* segfd may hold bytes not yet fsynced */
     struct gh_store_cfg cfg;
 
     uint8_t *buf;
@@ -210,9 +211,20 @@ static int apply_retention(struct gh_store *st)
     return rc;
 }
 
-/* Close the (already fsynced) current segment, start the next, retention. */
+/* Seal the current segment (fsync it if it may hold unsynced bytes), start
+ * the next, retention. Invariant 3 needs the fsync before the successor
+ * exists. Normal rotations follow flush_raw and are already synced; the
+ * recovery path is not (the dead writer may never have fsynced). */
 static int rotate(struct gh_store *st)
 {
+    if (st->segfd >= 0 && st->seg_unsynced) {
+        if (st_fsync(st->segfd) != 0) {
+            set_failed(st, "fsync(segment) before rotate");
+            return -1;
+        }
+        st->stats.fsync_file++;
+        st->seg_unsynced = false;
+    }
     if (st->segfd >= 0 && close(st->segfd) != 0) {
         set_failed(st, "close(segment)");
         st->segfd = -1;
@@ -238,11 +250,13 @@ static int flush_raw(struct gh_store *st)
     }
     st->seg_bytes += st->buf_len;
     st->stats.bytes_written += st->buf_len;
+    st->seg_unsynced = true;
     if (st_fsync(st->segfd) != 0) {
         set_failed(st, "fsync(segment)");
         return -1;
     }
     st->stats.fsync_file++;
+    st->seg_unsynced = false;
     uint64_t t_commit = st_now_real_ns();
 
     unsigned nrec = st->buf_records;
@@ -351,6 +365,9 @@ static int recover(struct gh_store *st, const uint64_t *segs, size_t n)
     st->segfd = fd;
     st->seg_no = last;
     st->stats.cur_seg_no = last;
+    /* A killed writer may have written without fsyncing: until we fsync
+     * this segment ourselves, treat its contents as not durable. */
+    st->seg_unsynced = true;
 
     if (res.good_off < len) {
         size_t discard = len - res.good_off;
@@ -363,6 +380,7 @@ static int recover(struct gh_store *st, const uint64_t *segs, size_t n)
             return -1;
         }
         st->stats.fsync_file++;
+        st->seg_unsynced = false;
         st->stats.recovered_bytes_discarded = discard;
     }
     st->seg_bytes = res.good_off;
