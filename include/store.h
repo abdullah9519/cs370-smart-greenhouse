@@ -33,7 +33,7 @@ enum gh_store_commit_flag {
 
 struct gh_store_cfg {
     size_t seg_max_bytes;   /* rotate before exceeding; >= GH_STORE_SEG_MIN  */
-    unsigned max_segments;  /* retention cap, >= 1; disk <= seg_max * this    */
+    unsigned max_segments;  /* retention cap, >= 2; disk <= seg_max * this    */
     unsigned batch_records; /* N: flush+fsync after N records, 1..BATCH_MAX   */
     unsigned batch_ms;      /* T: flush+fsync when oldest buffered record is
                              * this old (checked in append/poll); 0 = off     */

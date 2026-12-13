@@ -1256,11 +1256,96 @@ static void test_errors(void)
     gh_store_cfg_default(&c);
     c.max_segments = 0;
     CHECK(gh_store_open(dir, &c) == NULL);
+    c.max_segments = 1;
+    CHECK(gh_store_open(dir, &c) == NULL);
 
     char missing[700];
     snprintf(missing, sizeof missing, "%s/does-not-exist", g_root);
     CHECK_EQ_INT(gh_store_scan(missing, NULL, NULL, NULL, NULL), -1);
     CHECK_EQ_INT(gh_store_close(NULL), 0);
+}
+
+/* Regression: closing right when the segment is full leaves the final COMMIT
+ * alone in a fresh segment. Reopening must continue numbering, never restart
+ * at 0. Every count is tried, so the rotation lands on each possible spot. */
+static void test_reopen_keeps_rec_no_at_minimum_retention(void)
+{
+    struct gh_store_cfg c;
+    gh_store_cfg_default(&c);
+    c.seg_max_bytes = 4096;
+    c.max_segments = 2;
+    c.batch_records = 1;
+    c.batch_ms = 0;
+    int wrong = 0;
+    for (uint64_t k = 1; k <= 200; k++) {
+        char dir[600];
+        new_dir(dir, sizeof dir);
+        struct gh_store *st = gh_store_open(dir, &c);
+        CHECK(st != NULL);
+        if (!st)
+            return;
+        CHECK_EQ_INT(append_range(st, 0, k), 0);
+        CHECK_EQ_INT(gh_store_close(st), 0);
+        st = gh_store_open(dir, &c);
+        CHECK(st != NULL);
+        if (!st)
+            return;
+        struct gh_store_stats s;
+        gh_store_get_stats(st, &s);
+        if (s.next_rec_no != k)
+            wrong++;
+        CHECK_EQ_INT(gh_store_close(st), 0);
+    }
+    CHECK_EQ_INT(wrong, 0);
+}
+
+/* Regression for the reopen bug: the newest segment holds only a COMMIT and
+ * every older segment is gone (what max_segments = 1 used to allow). There
+ * is no DATA on disk, so recovery must take the next rec_no from the COMMIT
+ * instead of restarting at 0. Same layout as test_reopen_commit_only_last;
+ * seg 0 is deleted by hand. */
+static void test_reopen_commit_only_no_older_segment(void)
+{
+    char dir[600];
+    new_dir(dir, sizeof dir);
+    struct gh_store_cfg c;
+    gh_store_cfg_default(&c);
+    c.seg_max_bytes = GH_STORE_DATA_REC_SIZE +
+                      30 * (GH_STORE_COMMIT_REC_SIZE + GH_STORE_DATA_REC_SIZE); /* 4176 */
+    c.max_segments = 2;
+    c.batch_records = 1;
+    c.batch_ms = 0;
+    struct gh_store *st = gh_store_open(dir, &c);
+    CHECK(st != NULL);
+    if (!st)
+        return;
+    CHECK_EQ_INT(append_range(st, 0, 31), 0);
+    CHECK_EQ_INT(gh_store_close(st), 0);
+
+    char p0[700], p1[700];
+    tu_seg_path(p0, sizeof p0, dir, 0);
+    tu_seg_path(p1, sizeof p1, dir, 1);
+    CHECK_EQ_INT(file_size(p1), GH_STORE_COMMIT_REC_SIZE); /* COMMIT only */
+    CHECK_EQ_INT(unlink(p0), 0);                           /* no DATA left */
+
+    st = gh_store_open(dir, &c);
+    CHECK(st != NULL);
+    if (!st)
+        return;
+    struct gh_store_stats s;
+    gh_store_get_stats(st, &s);
+    CHECK_EQ_INT(s.next_rec_no, 31);
+    CHECK_EQ_INT(s.cur_seg_no, 1);
+    CHECK_EQ_INT(append_range(st, 31, 41), 0);
+    CHECK_EQ_INT(gh_store_close(st), 0);
+
+    /* The new DATA continues at 31: no rec_no restarts at 0. */
+    struct tu_vec a;
+    struct gh_store_scan_stats ss;
+    CHECK_EQ_INT(tu_scan_all(dir, &a, &ss, 0), 0);
+    CHECK(records_ok(&a, 31, 10));
+    CHECK_EQ_INT(ss.rec_no_out_of_order + ss.corrupt_records, 0);
+    tu_vec_free(&a);
 }
 
 int main(void)
@@ -1280,6 +1365,7 @@ int main(void)
     RUN(test_recovery_rotates);
     RUN(test_retention);
     RUN(test_retention_at_open);
+    RUN(test_reopen_keeps_rec_no_at_minimum_retention);
     RUN(test_torn_every_offset_data);
     RUN(test_torn_every_offset_commit);
     RUN(test_torn_every_offset_rotated);
@@ -1288,6 +1374,7 @@ int main(void)
     RUN(test_corrupt_mid_last_segment);
     RUN(test_rec_no_out_of_order);
     RUN(test_reopen_commit_only_last);
+    RUN(test_reopen_commit_only_no_older_segment);
     RUN(test_scan_segment_vanishes);
     RUN(test_scan_retention_order_silent);
     RUN(test_failed_state_write_fault);

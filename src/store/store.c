@@ -179,8 +179,11 @@ static int cfg_valid(const struct gh_store_cfg *c)
                   GH_STORE_SEG_MIN);
         return 0;
     }
-    if (c->max_segments < 1) {
-        LOG_ERROR("store cfg: max_segments must be >= 1");
+    /* >= 2: right after a rotation the newest segment can hold no DATA (only
+     * the queued COMMIT, or nothing). Keeping the previous segment means
+     * recovery can always find the last durable rec_no on disk. */
+    if (c->max_segments < 2) {
+        LOG_ERROR("store cfg: max_segments must be >= 2");
         return 0;
     }
     if (c->batch_records < 1 || c->batch_records > GH_STORE_BATCH_MAX) {
@@ -470,7 +473,13 @@ static int recover(struct gh_store *st, const uint64_t *segs, size_t n)
                      "(left untouched)", segs[i - 1], l - r2.good_off, r2.good_off);
     }
 
-    st->next_rec = s.have_data ? s.last_data_rec + 1 : 0;
+    /* Resume after the highest rec_no seen in a DATA record OR covered by a
+     * COMMIT. A COMMIT can outlive its DATA (it may be the only record in the
+     * newest segment), so DATA alone could restart numbering at 0. */
+    uint64_t next = s.have_data ? s.last_data_rec + 1 : 0;
+    if (s.have_commit && s.max_commit_last + 1 > next)
+        next = s.max_commit_last + 1;
+    st->next_rec = next;
     st->stats.next_rec_no = st->next_rec;
     st->stats.recovery_have_last = s.have_data;
     if (s.have_data) {
