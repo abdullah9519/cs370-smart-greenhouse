@@ -317,8 +317,12 @@ The tests cover:
 - parent directory fsync on store creation;
 - a segment vanishing mid-scan;
 - the FAILED state, using injected write and fsync faults;
-- kill -9 of a writing child, 20 times;
-- a live reader running against a live writer.
+- a truncated tail at every offset of the last DATA record in a segment
+  other than seg 0, after rotations;
+- kill -9 of a writing child, 20 times, with rotation and retention running
+  (records contiguous from the moving head, tail rec_no never decreasing);
+- a live reader running against a live writer (NORMAL records must carry
+  `t_commit_ns >= t_append_ns`).
 
 Fault injection uses `gh_store_test_fault()`. It exists only when compiled
 with `-DGH_STORE_TEST_HOOKS`, which the Makefile sets for test builds only.

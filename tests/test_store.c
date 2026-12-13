@@ -613,6 +613,91 @@ static void test_torn_every_offset_data(void)
     free(snap);
 }
 
+/* Torn tail in a segment other than seg 0, after rotations: same guarantees
+ * as the seg-0 case, and the earlier segments are untouched. */
+static void test_torn_every_offset_rotated(void)
+{
+    char dir[600];
+    new_dir(dir, sizeof dir);
+    struct gh_store_cfg c;
+    gh_store_cfg_default(&c);
+    c.seg_max_bytes = 4096;
+    c.batch_records = 7;
+    c.batch_ms = 0;
+    struct gh_store *st = gh_store_open(dir, &c);
+    CHECK(st != NULL);
+    if (!st)
+        return;
+    CHECK_EQ_INT(append_range(st, 0, 300), 0);
+    CHECK_EQ_INT(gh_store_flush(st), 0); /* last record on disk: DATA 299 */
+    struct gh_store_stats s;
+    gh_store_get_stats(st, &s);
+    uint64_t last = s.cur_seg_no;
+    CHECK(last > 0);
+
+    /* F = first record of the last written batch (its COMMIT is queued). */
+    struct tu_vec a;
+    struct gh_store_scan_stats ss;
+    CHECK_EQ_INT(tu_scan_all(dir, &a, &ss, 0), 0);
+    CHECK(records_ok(&a, 0, 300));
+    size_t F = a.n;
+    for (size_t k = 0; k < a.n; k++)
+        if (a.v[k].commit_flags == GH_STORE_COMMIT_UNKNOWN) {
+            F = k;
+            break;
+        }
+    tu_vec_free(&a);
+    CHECK(F < 300);
+
+    char pl[700];
+    tu_seg_path(pl, sizeof pl, dir, last);
+    unsigned char *snap = NULL;
+    size_t len = 0;
+    CHECK_EQ_INT(tmp_slurp(pl, &snap, &len), 0);
+    CHECK_EQ_INT(gh_store_close(st), 0);
+    if (!snap)
+        return;
+    CHECK(len >= GH_STORE_DATA_REC_SIZE);
+    size_t start = len - GH_STORE_DATA_REC_SIZE; /* rec 299 */
+    int bad = 0;
+    for (size_t o = start; o < len; o++) {
+        for (uint64_t later = last + 1; later <= last + 2; later++) {
+            char pn[700];
+            tu_seg_path(pn, sizeof pn, dir, later);
+            unlink(pn); /* close's or a previous recovery's COMMIT segment */
+        }
+        if (tmp_write_file(pl, snap, o) != 0) {
+            bad++;
+            continue;
+        }
+        st = gh_store_open(dir, &c);
+        if (!st) {
+            bad++;
+            continue;
+        }
+        gh_store_get_stats(st, &s);
+        int ok = s.recovered_bytes_discarded == o - start && s.recovery_last_rec_no == 298 &&
+                 s.next_rec_no == 299;
+        ok &= gh_store_close(st) == 0;
+        int nseg = 0;
+        ok &= segments_tile(dir, c.seg_max_bytes, &nseg);
+        ok &= tu_scan_all(dir, &a, &ss, 0) == 0;
+        ok &= records_ok(&a, 0, 299);
+        for (size_t k = 0; ok && k < a.n; k++)
+            ok &= a.v[k].commit_flags ==
+                  (k < F ? GH_STORE_COMMIT_NORMAL : GH_STORE_COMMIT_RECOVERY);
+        ok &= ss.tail_incomplete == 0 && ss.corrupt_records == 0;
+        tu_vec_free(&a);
+        if (!ok) {
+            fprintf(stderr, "  torn DATA in seg %" PRIu64 " at offset %zu (start %zu) failed\n",
+                    last, o, start);
+            bad++;
+        }
+    }
+    CHECK_EQ_INT(bad, 0);
+    free(snap);
+}
+
 /* Truncate inside the final COMMIT at every offset: all 21 DATA records
  * survive; the last batch loses its commit time and gets RECOVERY. */
 static void test_torn_every_offset_commit(void)
@@ -1197,6 +1282,7 @@ int main(void)
     RUN(test_retention_at_open);
     RUN(test_torn_every_offset_data);
     RUN(test_torn_every_offset_commit);
+    RUN(test_torn_every_offset_rotated);
     RUN(test_garbage_appended);
     RUN(test_corrupt_older_segment);
     RUN(test_corrupt_mid_last_segment);

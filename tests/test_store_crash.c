@@ -121,6 +121,14 @@ static int verify(const struct tu_vec *a, int require_contiguous, uint64_t first
             r->commit_flags != GH_STORE_COMMIT_RECOVERY &&
             r->commit_flags != GH_STORE_COMMIT_UNKNOWN)
             return 0;
+        /* A NORMAL join must carry a real commit time, taken after the
+         * record was buffered. */
+        if (r->commit_flags == GH_STORE_COMMIT_NORMAL &&
+            (r->t_commit_ns == 0 || r->t_commit_ns < r->t_append_ns)) {
+            fprintf(stderr, "  rec %" PRIu64 ": NORMAL with t_commit %" PRIu64 " < t_append %" PRIu64
+                    "\n", r->rec_no, r->t_commit_ns, r->t_append_ns);
+            return 0;
+        }
         if (require_contiguous && r->rec_no != first + k) {
             fprintf(stderr, "  index %zu: rec_no %" PRIu64 ", want %" PRIu64 "\n", k, r->rec_no,
                     first + k);
@@ -160,9 +168,37 @@ static void test_kill9_loop(void)
     log_init("test_crash", logp);
     log_set_stderr(0);
 
-    /* Small segments so rotation and retention also happen mid-crash. */
-    struct gh_store_cfg c = crash_cfg(8192, 1000);
-    size_t prev_n = 0;
+    /* Small segments and a tight retention cap, so rotation AND retention
+     * happen while the child is being killed. Retention moves the head, so
+     * records are checked contiguous from the current head, and "nothing
+     * durable lost" is checked at the tail (last rec_no never decreases). */
+    struct gh_store_cfg c = crash_cfg(4096, 3);
+
+    /* Pre-fill past the cap, so every rotation by the child deletes a
+     * segment from the start. */
+    struct gh_store *pre = gh_store_open(dir, &c);
+    CHECK(pre != NULL);
+    if (!pre)
+        return;
+    for (uint64_t i = 0; i < 400; i++) {
+        struct gh_msg m = tu_msg(i);
+        CHECK_EQ_INT(gh_store_append(pre, &m), 0);
+    }
+    CHECK_EQ_INT(gh_store_close(pre), 0);
+    CHECK(tu_count_segments(dir) <= 3);
+    uint64_t head0 = 0, prev_head = 0, prev_last = 0;
+    {
+        struct tu_vec a;
+        struct gh_store_scan_stats ss;
+        CHECK_EQ_INT(tu_scan_all(dir, &a, &ss, 0), 0);
+        CHECK(a.n > 0 && a.v[0].rec_no > 0); /* retention already ran */
+        CHECK(a.n > 0 && verify(&a, 1, a.v[0].rec_no));
+        if (a.n > 0) {
+            head0 = prev_head = a.v[0].rec_no;
+            prev_last = a.v[a.n - 1].rec_no;
+        }
+        tu_vec_free(&a);
+    }
     int iters_ok = 0, recovered_tail = 0, recovery_commits = 0;
     for (int it = 0; it < 20; it++) {
         pid_t pid = spawn_writer(dir, &c);
@@ -180,7 +216,7 @@ static void test_kill9_loop(void)
         struct tu_vec a;
         struct gh_store_scan_stats ss;
         CHECK_EQ_INT(tu_scan_all(dir, &a, &ss, 0), 0);
-        CHECK(verify(&a, 1, 0));
+        CHECK(a.n > 0 && verify(&a, 1, a.v[0].rec_no));
         CHECK_EQ_INT(ss.corrupt_records, 0);
         tu_vec_free(&a);
 
@@ -196,25 +232,30 @@ static void test_kill9_loop(void)
         CHECK_EQ_INT(gh_store_close(st), 0);
 
         CHECK_EQ_INT(tu_scan_all(dir, &a, &ss, 0), 0);
-        int ok = verify(&a, 1, 0);
+        int ok = a.n > 0 && verify(&a, 1, a.v[0].rec_no); /* contiguous from the head */
         CHECK(ok);
         CHECK_EQ_INT(ss.corrupt_records + ss.tail_incomplete, 0);
         CHECK_EQ_INT(ss.commit_unknown, 0); /* recovery covered every record */
-        CHECK(a.n >= prev_n);               /* nothing that was there is lost */
+        uint64_t head = a.n ? a.v[0].rec_no : 0, lastr = a.n ? a.v[a.n - 1].rec_no : 0;
+        CHECK(lastr >= prev_last); /* nothing durable lost at the tail */
+        CHECK(head >= prev_head);  /* retention only ever moves the head forward */
         for (size_t j = 0; j < a.n; j++)
             if (a.v[j].commit_flags == GH_STORE_COMMIT_RECOVERY) {
                 recovery_commits++;
                 break;
             }
-        printf("    iter %2d: killed after %3ld ms, %6zu records, %s\n", it, delay, a.n,
+        printf("    iter %2d: killed after %3ld ms, rec %6" PRIu64 "..%6" PRIu64 ", %s\n", it,
+               delay, head, lastr,
                s.recovered_bytes_discarded ? "torn tail truncated" : "clean tail");
-        prev_n = a.n;
+        prev_head = head;
+        prev_last = lastr;
         tu_vec_free(&a);
         if (ok)
             iters_ok++;
     }
     CHECK_EQ_INT(iters_ok, 20);
-    CHECK(prev_n > 0); /* the child made progress */
+    CHECK(prev_last >= 400); /* the child made progress */
+    CHECK(prev_head > head0); /* retention really ran under kill -9 */
     printf("    %d/20 iterations needed tail truncation; RECOVERY commits present: %s\n",
            recovered_tail, recovery_commits ? "yes" : "no");
     log_close();
