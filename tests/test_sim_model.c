@@ -176,9 +176,15 @@ static void test_ranges_all_scenarios_and_seeds(void)
     struct sim_params d;
     sim_params_default(&d);
     double tmin = d.t_base_c - d.t_amp_c - d.t_weather_c;
-    double tmax = d.t_base_c + d.t_amp_c + d.t_weather_c;
     int ok_truth = 1, ok_meas = 1;
     for (int scn = 0; scn < SIM_SCN_COUNT; scn++) {
+        /* Upper bound: the normal range plus this scenario's heat events. */
+        double tmax = d.t_base_c + d.t_amp_c + d.t_weather_c;
+        const struct sim_event *ev = NULL;
+        size_t n_ev = sim_scenario_events((enum sim_scenario)scn, &ev);
+        for (size_t i = 0; i < n_ev; i++)
+            if (ev[i].type == SIM_EV_HEAT)
+                tmax += ev[i].mag;
         for (uint64_t seed = 1; seed <= 5; seed++) {
             struct sim s;
             CHECK_EQ_INT(sim_init(&s, sim_scenario_name((enum sim_scenario)scn), seed, NULL), 0);
@@ -383,6 +389,53 @@ static void test_incremental_cost(void)
     CHECK(s.steps_done == before);
 }
 
+/* ---- coverage deferred from the B1.1 review ---- */
+
+static void test_short_watering_duration(void)
+{
+    /* Start just below the trigger so the owner waters in the first step. */
+    struct sim_params p;
+    CHECK_EQ_INT(sim_params_for_scenario(SIM_SCN_NORMAL, &p), 0);
+    p.soil_start_pct = 34.0;
+    struct sim slow, fast;
+    CHECK_EQ_INT(sim_init(&slow, "normal", 1, &p), 0); /* 300 s: 40 % / 30 steps */
+    p.water_duration_s = 5.0;                         /* shorter than a step  */
+    CHECK_EQ_INT(sim_init(&fast, "normal", 1, &p), 0);
+    double s1 = soil_at(&slow, SIM_SOIL_STEP_S), f1 = soil_at(&fast, SIM_SOIL_STEP_S);
+    CHECK(f1 > 73.0 && f1 < 74.0); /* whole 40 % in one step   */
+    CHECK(s1 > 35.0 && s1 < 35.5); /* only 40/30 = 1.33 % yet   */
+    CHECK(fabs(soil_at(&slow, 300.0) - f1) < 0.1); /* same total after 5 min */
+}
+
+static void test_nonzero_start_hour(void)
+{
+    struct sim_params p;
+    CHECK_EQ_INT(sim_params_for_scenario(SIM_SCN_NORMAL, &p), 0);
+    p.start_hour = 12.0; /* t = 0 is noon */
+    struct sim s;
+    CHECK_EQ_INT(sim_init(&s, "normal", 2, &p), 0);
+    CHECK(truth(&s, 0.0).lux > 0.25 * p.lux_max); /* noon */
+    CHECK(truth(&s, 12 * HOUR).lux == 0.0);       /* midnight */
+    /* Daily temperature peak (15:00) is at t = 3 h, coolest (03:00) at 15 h;
+     * the gap (2 * t_amp = 8 C) is larger than weather can undo (2 * 1.5). */
+    CHECK(truth(&s, 3 * HOUR).temp_c > truth(&s, 15 * HOUR).temp_c + 4.0);
+}
+
+static void test_maximum_simulation_time(void)
+{
+    struct sim s;
+    CHECK_EQ_INT(sim_init(&s, "normal", 3, NULL), 0);
+    struct sim_env e;
+    CHECK_EQ_INT(sim_truth_at(&s, SIM_MAX_T_S, &e), 0);
+    CHECK(isfinite(e.temp_c) && isfinite(e.rh_pct) && isfinite(e.lux) &&
+          isfinite(e.soil_pct) && isfinite(e.vpd_kpa));
+    CHECK(e.soil_pct >= 0.0 && e.soil_pct <= 100.0);
+    struct gh_msg m = measure(&s, GH_SENSOR_SOIL, SIM_MAX_T_S);
+    CHECK(m.t_sample_ns == (uint64_t)(SIM_MAX_T_S * 1e9));
+    CHECK_EQ_INT(sim_truth_at(&s, SIM_MAX_T_S + 1.0, &e), -1);
+    CHECK_EQ_INT(sim_measure(&s, GH_SENSOR_SOIL, SIM_MAX_T_S + 1.0, &m), -1);
+}
+
 int main(void)
 {
     printf("test_sim_model\n");
@@ -402,5 +455,8 @@ int main(void)
     RUN(test_restart_consistency);
     RUN(test_backwards_query_matches_fresh);
     RUN(test_incremental_cost);
+    RUN(test_short_watering_duration);
+    RUN(test_nonzero_start_hour);
+    RUN(test_maximum_simulation_time);
     return TEST_REPORT();
 }

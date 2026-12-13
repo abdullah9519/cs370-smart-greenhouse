@@ -262,14 +262,17 @@ static void test_reg_nan_soil_start_rejected_both(void)
     for (int scn = 0; scn < SIM_SCN_COUNT; scn++) {
         struct sim s;
         struct sim_params p;
-        sim_params_default(&p);
-        p.watering = scn == SIM_SCN_NORMAL; /* otherwise consistent */
+        /* Start from the scenario's own (consistent) defaults, so NaN is the
+         * only thing wrong. */
+        CHECK_EQ_INT(sim_params_for_scenario((enum sim_scenario)scn, &p), 0);
         p.soil_start_pct = NAN;
         int rc = sim_init(&s, sim_scenario_name((enum sim_scenario)scn), 1, &p);
         if (rc != SIM_EPARAM)
             fprintf(stderr, "  NaN soil_start under %s returned %d\n",
                     sim_scenario_name((enum sim_scenario)scn), rc);
         CHECK_EQ_INT(rc, SIM_EPARAM);
+        const char *why = sim_params_check_scenario((enum sim_scenario)scn, &p);
+        CHECK(why != NULL && strstr(why, "soil_start_pct") != NULL); /* right reason */
     }
 }
 
@@ -305,8 +308,7 @@ static void test_reg_valid_custom_params_unchanged(void)
 {
     for (int scn = 0; scn < SIM_SCN_COUNT; scn++) {
         struct sim_params p;
-        sim_params_default(&p);
-        p.watering = scn == SIM_SCN_NORMAL;
+        CHECK_EQ_INT(sim_params_for_scenario((enum sim_scenario)scn, &p), 0);
         p.start_hour = 6.0;
         p.t_base_c = 25.0;
         p.lux_max = 15000.0;

@@ -66,10 +66,91 @@ double sim_value_noise(uint64_t seed, uint64_t stream, double x);
 /* ---- scenarios (sim_scenario.c) ---- */
 
 enum sim_scenario {
-    SIM_SCN_NORMAL = 0, /* careful owner waters when soil gets low */
-    SIM_SCN_DROUGHT = 1,/* nobody waters; soil dries for days     */
+    SIM_SCN_NORMAL = 0,   /* careful owner waters when soil gets low          */
+    SIM_SCN_DROUGHT = 1,  /* nobody waters; soil dries for days               */
+    SIM_SCN_HEAT = 2,     /* +10 C heat wave on day 2, 09:00-19:00            */
+    SIM_SCN_LOWLIGHT = 3, /* light cut to 15 % from day 2 on                  */
+    SIM_SCN_OVERWATER = 4,/* extra 40 % waterings every 4 h on day 1          */
+    SIM_SCN_COMBINED = 5, /* heat + clear sky + dry air, nobody waters        */
     SIM_SCN_COUNT
 };
+
+/* ---- scheduled events (sim_event.c) ----
+ * An event changes the simulation during the half-open window
+ * [start_s, end_s): active when start_s <= t < end_s, inactive at exactly
+ * end_s.
+ *
+ * Time: start_s/end_s are ELAPSED simulated seconds since t = 0, not clock
+ * times. The clock time of t is (start_hour + t / 3600) mod 24, so the
+ * built-in scenario windows assume the default start_hour = 0 (t = 0 is
+ * midnight, 33 h = 09:00 on day 2). With start_hour = 6 the same windows
+ * fall six clock hours later (33 h = 15:00).
+ *
+ * Ramps: environment events change the TRUE environment smoothly. Their
+ * strength ramps 0 -> 1 over the first 30 min (SIM_EV_RAMP_S) and back to 0
+ * over the last 30 min; a window shorter than 1 h ramps over half its length
+ * so it still reaches full strength in the middle. WATER is not ramped.
+ *
+ * Overlap: environment events may overlap. Heat offsets add, light/vapor
+ * factors multiply, clear sky takes the strongest, water amounts add (soil
+ * is clamped to 0..100 = saturated).
+ *
+ * Order: effects are combined in event-table order (scenario events first,
+ * then sim_add_event calls in call order). Floating-point sums can differ in
+ * the last bit if that order changes, so bit-identical reproducibility needs
+ * the same seed, parameters, events in the same insertion order, platform
+ * and build. (Keeping several processes' event lists in step is B1.2b/B2.)
+ *
+ * Sensor-fault events (unplug, missing, stuck, spike, drift) come in B1.2b.
+ * Events say WHAT happens, never what the analysis should decide. */
+
+enum sim_ev_type {
+    SIM_EV_HEAT = 0,  /* mag = degrees C added to air temperature, (0, 20]     */
+    SIM_EV_LOWLIGHT,  /* mag = light factor, [0, 1] (0.15 = 15 % of normal)    */
+    SIM_EV_CLEARSKY,  /* clouds removed (cloud factor -> 1); mag must be 0     */
+    SIM_EV_DRYAIR,    /* mag = water-vapor factor, [0, 1] (lower RH, more VPD) */
+    SIM_EV_WATER,     /* mag = % soil moisture added evenly over the window,
+                       * (0, 100]; not ramped                                   */
+    SIM_EV_COUNT
+};
+
+#define SIM_TARGET_NONE GH_SENSOR_COUNT /* environment events have no target */
+#define SIM_MAX_EVENTS 16               /* fixed capacity: bounded memory     */
+#define SIM_EV_RAMP_S 1800.0            /* 30 min ramp in and out             */
+
+struct sim_event {
+    enum sim_ev_type type;
+    enum gh_sensor target; /* SIM_TARGET_NONE for environment events         */
+    double start_s;        /* window start: elapsed simulated s since t = 0  */
+    double end_s;          /* window end (exclusive), same time base         */
+    double mag;            /* meaning depends on type (see enum)             */
+    double prob;           /* per-sample probability (faults, B1.2b); 0 here */
+};
+
+struct sim; /* defined below */
+
+/* "heat", "lowlight", ... ; "invalid" for an unknown type. */
+const char *sim_event_name(enum sim_ev_type t);
+
+/* 1 if t_s is inside [start_s, end_s), else 0. */
+int sim_event_active(const struct sim_event *e, double t_s);
+
+/* Strength 0..1 of an environment event at t_s (0 outside the window). */
+double sim_event_ramp(const struct sim_event *e, double t_s);
+
+/* Would e be accepted by sim_add_event(s, e)? NULL if yes, else a reason.
+ * Checks: known type; target == SIM_TARGET_NONE; finite times with
+ * 0 <= start < end <= SIM_MAX_T_S; prob == 0; mag in the type's range;
+ * free capacity; and heat headroom: t_base + t_amp + t_weather + all heat
+ * magnitudes must stay <= 50 C (the range where VPD is computed). */
+const char *sim_event_check(const struct sim *s, const struct sim_event *e);
+
+/* Read-only view of the events in effect (for B1.3 ground truth). */
+size_t sim_events(const struct sim *s, const struct sim_event **out);
+
+/* Built-in events of a scenario (none for normal/drought). Returns the count
+ * and sets *out (NULL and 0 for an invalid scenario). */
+size_t sim_scenario_events(enum sim_scenario sc, const struct sim_event **out);
 
 /* Model parameters. Units in names. Get a valid starting point with
  * sim_params_for_scenario(), change what you need, pass it to sim_init(). */
@@ -112,12 +193,17 @@ const char *sim_scenario_name(enum sim_scenario s);
 int sim_scenario_lookup(const char *name, enum sim_scenario *out);
 
 /* Fill *p with the defaults for scenario s: sim_params_default() plus the
- * scenario's own values (drought: watering = 0, soil_start_pct = 60).
+ * scenario's own values (watering rule; drought starts at 60 % soil).
  * Returns 0, or -1 for an invalid scenario or NULL p (*p untouched). */
 int sim_params_for_scenario(enum sim_scenario s, struct sim_params *p);
 
-/* sim_params_check() plus the rules that define the scenario: normal needs
- * watering = 1, drought needs watering = 0. NULL if valid, else a reason. */
+/* Everything sim_init() checks about the parameters, with a reason:
+ *   1. sim_params_check();
+ *   2. the rule that defines the scenario: drought and combined need
+ *      watering = 0 (nobody waters), all others watering = 1;
+ *   3. the scenario's built-in events fit these parameters (sim_event_check,
+ *      e.g. heat headroom: a custom t_base_c of 40 is too hot for "heat").
+ * NULL if valid (sim_init will accept them), else a reason. */
 const char *sim_params_check_scenario(enum sim_scenario s, const struct sim_params *p);
 
 /* ---- environment model (sim_model.c) ---- */
@@ -135,7 +221,9 @@ struct sim_env {
 struct sim {
     enum sim_scenario scenario;
     uint64_t seed;
-    struct sim_params p;    /* after scenario overrides                    */
+    struct sim_params p;    /* parameters exactly as used                  */
+    struct sim_event ev[SIM_MAX_EVENTS]; /* scenario events, then added ones */
+    size_t n_ev;
     /* cached soil state: value after soil_step completed steps */
     uint64_t soil_step;
     double soil_pct;
@@ -143,16 +231,25 @@ struct sim {
     uint64_t steps_done;    /* total steps ever computed (efficiency check) */
 };
 
-#define SIM_EPARAM (-2) /* sim_init: parameters failed sim_params_check() */
+#define SIM_EPARAM (-2) /* parameters or an event failed validation */
 
-/* Set up a simulator. Parameter precedence:
+/* Set up a simulator and load the scenario's built-in events. Precedence:
  *   p == NULL  -> sim_params_for_scenario(scenario) is used.
  *   p != NULL  -> *p is used EXACTLY as given; nothing is overwritten. It must
  *                 pass sim_params_check_scenario(), else SIM_EPARAM.
  * Returns 0; -1 if s/scenario is NULL or the scenario name is unknown;
- * SIM_EPARAM if the parameters are invalid (sim_params_check_scenario() gives
- * the reason). *s is untouched on any failure. */
+ * SIM_EPARAM if the parameters are invalid or a built-in event does not fit
+ * them (e.g. a custom t_base_c too hot for the heat wave); in both cases
+ * sim_params_check_scenario() gives the reason. *s is untouched on any
+ * failure. */
 int sim_init(struct sim *s, const char *scenario, uint64_t seed, const struct sim_params *p);
+
+/* Add an event (e.g. a live injection). 0; -1 for NULL arguments;
+ * SIM_EPARAM if sim_event_check() rejects it (*s untouched). If the event
+ * starts before the cached soil time, the soil cache recomputes from t = 0
+ * on the next query, so results equal a simulator that had the event from
+ * the start. */
+int sim_add_event(struct sim *s, const struct sim_event *e);
 
 /* Soil drying rate in %/h for the given conditions (>= 0). Exposed so tests
  * and the design doc can show its behavior directly. */
@@ -170,7 +267,7 @@ int sim_truth_at(struct sim *s, double t_s, struct sim_env *out);
  * (seq counter, CLOCK_REALTIME). Noise depends only on (seed, sensor, t_s
  * rounded to the millisecond), never on how often sim_measure is called.
  * Returns 1 if a record was produced, 0 if there is no reading (reserved for
- * the MISSING fault, B1.2), -1 on bad arguments. */
+ * the MISSING fault, B1.2b), -1 on bad arguments. */
 int sim_measure(struct sim *s, enum gh_sensor id, double t_s, struct gh_msg *out);
 
 #endif

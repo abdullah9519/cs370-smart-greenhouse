@@ -40,29 +40,63 @@ static double hour_of_day(const struct sim_params *p, double t_s)
     return h < 0.0 ? h + 24.0 : h;
 }
 
-/* True air conditions at t_s. Pure function of (seed, params, t_s). */
+/* Combined strength of the environment events active at t_s. With no active
+ * event every value is neutral (0 or 1), and adding 0 / multiplying by 1
+ * leaves the B1.1 results bit-for-bit unchanged. */
+struct air_effects {
+    double heat_c;  /* added to temperature           */
+    double light_f; /* multiplies light               */
+    double clear;   /* 0..1, pulls the cloud factor to 1 */
+    double vapor_f; /* multiplies water vapor (e_a)   */
+};
+
+static struct air_effects effects_at(const struct sim *s, double t_s)
+{
+    struct air_effects fx = {0.0, 1.0, 0.0, 1.0};
+    for (size_t i = 0; i < s->n_ev; i++) {
+        const struct sim_event *e = &s->ev[i];
+        double r = sim_event_ramp(e, t_s);
+        if (r <= 0.0)
+            continue;
+        switch (e->type) {
+        case SIM_EV_HEAT: fx.heat_c += e->mag * r; break;
+        case SIM_EV_LOWLIGHT: fx.light_f *= 1.0 - (1.0 - e->mag) * r; break;
+        case SIM_EV_CLEARSKY: fx.clear = r > fx.clear ? r : fx.clear; break;
+        case SIM_EV_DRYAIR: fx.vapor_f *= 1.0 - (1.0 - e->mag) * r; break;
+        default: break; /* SIM_EV_WATER acts on the soil, not the air */
+        }
+    }
+    return fx;
+}
+
+/* True air conditions at t_s. Pure function of (seed, params, events, t_s). */
 static void air_at(const struct sim *s, double t_s, double *temp_c, double *rh_pct, double *lux)
 {
     const struct sim_params *p = &s->p;
     double h = hour_of_day(p, t_s);
     double hours = t_s / 3600.0;
+    struct air_effects fx = effects_at(s, t_s);
 
     /* Light: half a sine wave from 06:00 to 18:00, scaled by clouds that
-     * drift smoothly from hour to hour (cloud factor in cloud_min..1). */
+     * drift smoothly from hour to hour (cloud factor in cloud_min..1).
+     * Clear sky pulls the cloud factor to 1; low light scales the result
+     * (night stays 0 because 0 * factor = 0). */
     double sun = (h > 6.0 && h < 18.0) ? sin(SIM_PI * (h - 6.0) / 12.0) : 0.0;
     double cloud01 = 0.5 * (sim_value_noise(s->seed, STREAM_CLOUD, hours) + 1.0);
     double cloud = p->cloud_min + (1.0 - p->cloud_min) * cloud01;
-    *lux = p->lux_max * sun * cloud;
+    cloud += (1.0 - cloud) * fx.clear;
+    *lux = p->lux_max * sun * cloud * fx.light_f;
 
     /* Temperature: daily cosine peaking at 15:00, plus slow weather that
-     * changes over ~6 h. Stays within t_base +/- (t_amp + t_weather). */
+     * changes over ~6 h, plus any heat wave. */
     *temp_c = p->t_base_c + p->t_amp_c * cos(2.0 * SIM_PI * (h - 15.0) / 24.0) +
-              p->t_weather_c * sim_value_noise(s->seed, STREAM_WEATHER, hours / 6.0);
+              p->t_weather_c * sim_value_noise(s->seed, STREAM_WEATHER, hours / 6.0) +
+              fx.heat_c;
 
     /* Humidity: the air holds a fixed amount of water vapor (vapor pressure
      * e_a). Warmer air can hold more, so the same vapor gives lower RH:
-     *   RH = 100 * e_a / es(T). */
-    double e_a = p->rh_base_pct / 100.0 * gh_es_kpa(p->t_base_c);
+     *   RH = 100 * e_a / es(T). Dry air lowers e_a itself. */
+    double e_a = p->rh_base_pct / 100.0 * gh_es_kpa(p->t_base_c) * fx.vapor_f;
     *rh_pct = clamp(100.0 * e_a / gh_es_kpa(*temp_c), 5.0, 100.0);
 }
 
@@ -115,7 +149,21 @@ static void soil_step_once(struct sim *s)
             s->water_left_pct = 0.0;
     }
 
-    s->soil_pct = clamp(m, 0.0, 100.0);
+    /* Scheduled water events (e.g. overwatering): this step covers the time
+     * interval [t, t + step). It receives the event's water in proportion to
+     * how much of that interval overlaps the event window, so the total added
+     * is exactly mag even for windows shorter than one step. */
+    for (size_t i = 0; i < s->n_ev; i++) {
+        const struct sim_event *e = &s->ev[i];
+        if (e->type != SIM_EV_WATER)
+            continue;
+        double lo = t > e->start_s ? t : e->start_s;
+        double hi = t + SIM_SOIL_STEP_S < e->end_s ? t + SIM_SOIL_STEP_S : e->end_s;
+        if (hi > lo)
+            m += e->mag * (hi - lo) / (e->end_s - e->start_s);
+    }
+
+    s->soil_pct = clamp(m, 0.0, 100.0); /* 100 = saturated; extra water drains */
     s->soil_step++;
     s->steps_done++;
 }
@@ -148,12 +196,37 @@ int sim_init(struct sim *s, const char *scenario, uint64_t seed, const struct si
     if (sim_params_check_scenario(id, &params) != NULL)
         return SIM_EPARAM;
 
-    memset(s, 0, sizeof *s);
-    s->p = params;
-    s->scenario = id;
-    s->seed = seed;
-    soil_reset(s);
-    s->steps_done = 0;
+    /* Build the whole simulator in a local copy and copy it out only at the
+     * end, so *s is untouched on any failure. (sim_params_check_scenario
+     * already checked the built-in events; the check here is defensive.) */
+    struct sim tmp;
+    memset(&tmp, 0, sizeof tmp);
+    tmp.p = params;
+    tmp.scenario = id;
+    tmp.seed = seed;
+    soil_reset(&tmp);
+    const struct sim_event *ev = NULL;
+    size_t n_ev = sim_scenario_events(id, &ev);
+    for (size_t i = 0; i < n_ev; i++)
+        if (sim_add_event(&tmp, &ev[i]) != 0)
+            return SIM_EPARAM;
+    tmp.steps_done = 0;
+    *s = tmp;
+    return 0;
+}
+
+int sim_add_event(struct sim *s, const struct sim_event *e)
+{
+    if (!s || !e)
+        return -1;
+    if (sim_event_check(s, e) != NULL)
+        return SIM_EPARAM;
+    s->ev[s->n_ev++] = *e;
+    /* The cached soil state covers [0, soil_step * step). If the new event
+     * starts inside that range, the cache no longer matches the new history,
+     * so start again from t = 0 on the next query (correct, just slower). */
+    if ((double)s->soil_step * SIM_SOIL_STEP_S > e->start_s)
+        soil_reset(s);
     return 0;
 }
 

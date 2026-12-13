@@ -1,13 +1,59 @@
 /* sim_scenario.c - default model parameters and the built-in scenarios.
- * B1.1 has two scenarios: normal and drought. Fault scenarios come in B1.2. */
+ * Each scenario is one row of k_scn: its name, the watering rule that defines
+ * it, its starting soil moisture, and its scheduled environment events.
+ * Event times are ELAPSED simulated seconds since t = 0. The clock times in
+ * the comments below assume the default start_hour = 0 (t = 0 is midnight,
+ * so 33 h = 09:00 on day 2); a different start_hour shifts the clock time,
+ * not the elapsed time. Heat/lowlight/clearsky/dryair ramp in and out over
+ * 30 min (SIM_EV_RAMP_S); water is spread evenly over its window.
+ * Sensor-fault scenarios come in B1.2b. */
 #include "sim.h"
 
 #include <math.h>
 #include <string.h>
 
-static const char *const k_names[SIM_SCN_COUNT] = {
-    [SIM_SCN_NORMAL] = "normal",
-    [SIM_SCN_DROUGHT] = "drought",
+#define H 3600.0
+#define ENV(type, start_s, end_s, mag) {(type), SIM_TARGET_NONE, (start_s), (end_s), (mag), 0.0}
+
+/* Heat wave: +10 C on day 2, 09:00-19:00. */
+static const struct sim_event k_ev_heat[] = {
+    ENV(SIM_EV_HEAT, 33 * H, 43 * H, 10.0),
+};
+/* Light cut to 15 % from day 2 on (e.g. a shade cloth left over the plant). */
+static const struct sim_event k_ev_lowlight[] = {
+    ENV(SIM_EV_LOWLIGHT, 24 * H, 72 * H, 0.15),
+};
+/* Over-eager owner: an extra 40 % watering every 4 h on day 1 (5 min each). */
+static const struct sim_event k_ev_overwater[] = {
+    ENV(SIM_EV_WATER, 8 * H, 8 * H + 300.0, 40.0),
+    ENV(SIM_EV_WATER, 12 * H, 12 * H + 300.0, 40.0),
+    ENV(SIM_EV_WATER, 16 * H, 16 * H + 300.0, 40.0),
+    ENV(SIM_EV_WATER, 20 * H, 20 * H + 300.0, 40.0),
+    ENV(SIM_EV_WATER, 24 * H, 24 * H + 300.0, 40.0),
+};
+/* Combined stress: hot, clear and dry at the same time, day 2 09:00-19:00. */
+static const struct sim_event k_ev_combined[] = {
+    ENV(SIM_EV_HEAT, 33 * H, 43 * H, 12.0),
+    ENV(SIM_EV_CLEARSKY, 33 * H, 43 * H, 0.0),
+    ENV(SIM_EV_DRYAIR, 33 * H, 43 * H, 0.6),
+};
+
+#define N_OF(a) (sizeof(a) / sizeof((a)[0]))
+
+static const struct {
+    const char *name;
+    int watering;           /* the rule that defines the scenario     */
+    const char *rule;       /* message when a caller breaks that rule */
+    double soil_start_pct;
+    const struct sim_event *ev;
+    size_t n_ev;
+} k_scn[SIM_SCN_COUNT] = {
+    [SIM_SCN_NORMAL] = {"normal", 1, "scenario normal requires watering = 1 (owner waters)", 55.0, NULL, 0},
+    [SIM_SCN_DROUGHT] = {"drought", 0, "scenario drought requires watering = 0 (nobody waters)", 60.0, NULL, 0},
+    [SIM_SCN_HEAT] = {"heat", 1, "scenario heat requires watering = 1 (owner waters)", 55.0, k_ev_heat, N_OF(k_ev_heat)},
+    [SIM_SCN_LOWLIGHT] = {"lowlight", 1, "scenario lowlight requires watering = 1 (owner waters)", 55.0, k_ev_lowlight, N_OF(k_ev_lowlight)},
+    [SIM_SCN_OVERWATER] = {"overwater", 1, "scenario overwater requires watering = 1 (owner waters)", 55.0, k_ev_overwater, N_OF(k_ev_overwater)},
+    [SIM_SCN_COMBINED] = {"combined", 0, "scenario combined requires watering = 0 (nobody waters)", 55.0, k_ev_combined, N_OF(k_ev_combined)},
 };
 
 void sim_params_default(struct sim_params *p)
@@ -88,7 +134,7 @@ const char *sim_scenario_name(enum sim_scenario s)
 {
     if ((unsigned)s >= SIM_SCN_COUNT)
         return "invalid";
-    return k_names[s];
+    return k_scn[s].name;
 }
 
 int sim_scenario_lookup(const char *name, enum sim_scenario *out)
@@ -96,7 +142,7 @@ int sim_scenario_lookup(const char *name, enum sim_scenario *out)
     if (!name || !out)
         return -1;
     for (int i = 0; i < SIM_SCN_COUNT; i++) {
-        if (strcmp(name, k_names[i]) == 0) {
+        if (strcmp(name, k_scn[i].name) == 0) {
             *out = (enum sim_scenario)i;
             return 0;
         }
@@ -109,17 +155,8 @@ int sim_params_for_scenario(enum sim_scenario s, struct sim_params *p)
     if (!p || (unsigned)s >= SIM_SCN_COUNT)
         return -1;
     sim_params_default(p);
-    switch (s) {
-    case SIM_SCN_NORMAL:
-        p->watering = 1;          /* careful owner: waters below the trigger */
-        break;
-    case SIM_SCN_DROUGHT:
-        p->watering = 0;          /* owner away: nobody waters              */
-        p->soil_start_pct = 60.0; /* starts well watered, then dries        */
-        break;
-    default:
-        break;
-    }
+    p->watering = k_scn[s].watering;
+    p->soil_start_pct = k_scn[s].soil_start_pct;
     return 0;
 }
 
@@ -128,16 +165,36 @@ const char *sim_params_check_scenario(enum sim_scenario s, const struct sim_para
     const char *why = sim_params_check(p);
     if (why)
         return why;
-    switch (s) {
-    case SIM_SCN_NORMAL:
-        if (p->watering != 1)
-            return "scenario normal requires watering = 1 (owner waters)";
-        return NULL;
-    case SIM_SCN_DROUGHT:
-        if (p->watering != 0)
-            return "scenario drought requires watering = 0 (nobody waters)";
-        return NULL;
-    default:
+    if ((unsigned)s >= SIM_SCN_COUNT)
         return "invalid scenario";
+    if (p->watering != k_scn[s].watering)
+        return k_scn[s].rule;
+
+    /* The scenario's built-in events must fit these parameters (e.g. the
+     * heat wave must not push the air above 50 C). Reuse the exact check
+     * sim_add_event() uses, on a scratch simulator that only holds the
+     * parameters and the events accepted so far. sim_event_check() never
+     * calls back into this function, so there is no recursion. */
+    struct sim scratch;
+    memset(&scratch, 0, sizeof scratch);
+    scratch.p = *p;
+    for (size_t i = 0; i < k_scn[s].n_ev; i++) {
+        why = sim_event_check(&scratch, &k_scn[s].ev[i]);
+        if (why)
+            return why;
+        scratch.ev[scratch.n_ev++] = k_scn[s].ev[i];
     }
+    return NULL;
+}
+
+size_t sim_scenario_events(enum sim_scenario sc, const struct sim_event **out)
+{
+    if (!out)
+        return 0;
+    if ((unsigned)sc >= SIM_SCN_COUNT) {
+        *out = NULL;
+        return 0;
+    }
+    *out = k_scn[sc].ev;
+    return k_scn[sc].n_ev;
 }
