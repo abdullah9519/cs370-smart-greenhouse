@@ -101,16 +101,34 @@ enum sim_scenario {
  * the same seed, parameters, events in the same insertion order, platform
  * and build. (Keeping several processes' event lists in step is B1.2b/B2.)
  *
- * Sensor-fault events (unplug, missing, stuck, spike, drift) come in B1.2b.
+ * Sensor-fault events (unplug, missing, stuck, spike, drift) target ONE
+ * sensor and change only what that sensor REPORTS, never the true
+ * environment. Two faults on the same sensor may not overlap in time, so at
+ * most one fault per sensor is active at any moment (no priority rules).
+ * Faults on different sensors, and faults during environment events, are
+ * allowed. Status (B1.2b step 2): fault events are defined and validated;
+ * sim_measure applies them from step 3 on.
+ *
  * Events say WHAT happens, never what the analysis should decide. */
 
 enum sim_ev_type {
+    /* environment events: change the TRUE environment, target SIM_TARGET_NONE */
     SIM_EV_HEAT = 0,  /* mag = degrees C added to air temperature, (0, 20]     */
     SIM_EV_LOWLIGHT,  /* mag = light factor, [0, 1] (0.15 = 15 % of normal)    */
     SIM_EV_CLEARSKY,  /* clouds removed (cloud factor -> 1); mag must be 0     */
     SIM_EV_DRYAIR,    /* mag = water-vapor factor, [0, 1] (lower RH, more VPD) */
     SIM_EV_WATER,     /* mag = % soil moisture added evenly over the window,
                        * (0, 100]; not ramped                                   */
+    /* sensor faults: change only the target sensor's READINGS.
+     * Units of mag per target: soil %, climate degrees C (temperature
+     * channel), light lux; DRIFT mag is that unit per hour. */
+    SIM_EV_UNPLUG,    /* disconnected: no value; mag = 0, prob = 0             */
+    SIM_EV_MISSING,   /* sample lost with chance prob in (0, 1]; mag = 0       */
+    SIM_EV_STUCK,     /* value frozen at the reading at start_s; mag = prob = 0 */
+    SIM_EV_SPIKE,     /* reading + mag with chance prob in (0, 1] per sample;
+                       * 0 < |mag| <= 1e6 (the sign is kept)                   */
+    SIM_EV_DRIFT,     /* reading + mag * hours since start_s;
+                       * 0 < |mag| <= 1e4 per hour; prob = 0                   */
     SIM_EV_COUNT
 };
 
@@ -120,17 +138,25 @@ enum sim_ev_type {
 
 struct sim_event {
     enum sim_ev_type type;
-    enum gh_sensor target; /* SIM_TARGET_NONE for environment events         */
+    enum gh_sensor target; /* faults: the sensor; environment: SIM_TARGET_NONE */
     double start_s;        /* window start: elapsed simulated s since t = 0  */
     double end_s;          /* window end (exclusive), same time base         */
     double mag;            /* meaning depends on type (see enum)             */
-    double prob;           /* per-sample probability (faults, B1.2b); 0 here */
+    double prob;           /* MISSING/SPIKE: chance per sample; otherwise 0  */
 };
 
 struct sim; /* defined below */
 
-/* "heat", "lowlight", ... ; "invalid" for an unknown type. */
+/* "heat", "lowlight", ..., "unplug", "missing", "stuck", "spike", "drift";
+ * "invalid" for an unknown type. These names are stable: files and logs use
+ * them instead of the enum numbers, which may change. */
 const char *sim_event_name(enum sim_ev_type t);
+
+/* Name -> type (exact, lower case). 0, or -1 if unknown (*out untouched). */
+int sim_event_lookup(const char *name, enum sim_ev_type *out);
+
+/* 1 for the sensor-fault types (unplug .. drift), else 0. */
+int sim_event_is_fault(enum sim_ev_type t);
 
 /* 1 if t_s is inside [start_s, end_s), else 0. */
 int sim_event_active(const struct sim_event *e, double t_s);
@@ -141,11 +167,18 @@ int sim_event_active(const struct sim_event *e, double t_s);
 double sim_event_ramp(const struct sim_event *e, double t_s);
 
 /* Would e be accepted by sim_add_event(s, e)? NULL if yes, else a reason.
- * Checks: known type; target == SIM_TARGET_NONE; finite times with
- * 0 <= start < end <= SIM_MAX_T_S; prob == 0; mag in the type's range;
- * free capacity; and heat headroom: t_base + t_amp + t_weather + the largest
- * total heat ACTIVE AT THE SAME TIME must stay <= 50 C (the range where VPD
- * is computed). Separate heat waves on different days do not add up. */
+ * Checks, in order:
+ *   - known type;
+ *   - target: SIM_TARGET_NONE for environment events, a real sensor
+ *     (soil/climate/light) for faults;
+ *   - finite times with 0 <= start < end <= SIM_MAX_T_S;
+ *   - mag and prob in the type's range (see enum sim_ev_type);
+ *   - free capacity (SIM_MAX_EVENTS);
+ *   - heat headroom: t_base + t_amp + t_weather + the largest total heat
+ *     ACTIVE AT THE SAME TIME must stay <= 50 C (the range where VPD is
+ *     computed); separate heat waves on different days do not add up;
+ *   - faults: no other fault on the same sensor overlaps [start, end)
+ *     (windows that only touch, [a, b) and [b, c), do not overlap). */
 const char *sim_event_check(const struct sim *s, const struct sim_event *e);
 
 /* Read-only view of the events in effect (for B1.3 ground truth). */
@@ -248,10 +281,11 @@ struct sim {
 int sim_init(struct sim *s, const char *scenario, uint64_t seed, const struct sim_params *p);
 
 /* Add an event (e.g. a live injection). 0; -1 for NULL arguments;
- * SIM_EPARAM if sim_event_check() rejects it (*s untouched). If the event
- * starts before the cached soil time, the soil cache recomputes from t = 0
- * on the next query, so results equal a simulator that had the event from
- * the start. */
+ * SIM_EPARAM if sim_event_check() rejects it (*s untouched). If an
+ * ENVIRONMENT event starts before the cached soil time, the soil cache
+ * recomputes from t = 0 on the next query, so results equal a simulator that
+ * had the event from the start. A FAULT event never touches the soil cache,
+ * because faults do not change the true environment. */
 int sim_add_event(struct sim *s, const struct sim_event *e);
 
 /* Soil drying rate in %/h for the given conditions (>= 0). Exposed so tests

@@ -222,10 +222,12 @@ int sim_add_event(struct sim *s, const struct sim_event *e)
     if (sim_event_check(s, e) != NULL)
         return SIM_EPARAM;
     s->ev[s->n_ev++] = *e;
-    /* The cached soil state covers [0, soil_step * step). If the new event
-     * starts inside that range, the cache no longer matches the new history,
-     * so start again from t = 0 on the next query (correct, just slower). */
-    if ((double)s->soil_step * SIM_SOIL_STEP_S > e->start_s)
+    /* The cached soil state covers [0, soil_step * step). If a new
+     * ENVIRONMENT event starts inside that range, the cache no longer matches
+     * the new history, so start again from t = 0 on the next query (correct,
+     * just slower). Faults only change readings, never the true soil, so
+     * they keep the cache. */
+    if (!sim_event_is_fault(e->type) && (double)s->soil_step * SIM_SOIL_STEP_S > e->start_s)
         soil_reset(s);
     return 0;
 }
