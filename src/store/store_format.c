@@ -310,18 +310,30 @@ int st_read_segment(int dirfd, uint64_t seg_no, uint8_t **buf, size_t *len)
     return 0;
 }
 
-uint64_t st_now_real_ns(void)
+/* clock_gettime does not fail for these clocks on Linux, but if it ever
+ * does, log it once per clock (the store reads the clock per record, so
+ * per-call logging could flood a 48 h soak) and return 0 ("unknown time"). */
+static uint64_t now_ns(clockid_t clk, const char *what, int *logged)
 {
     struct timespec ts;
-    if (clock_gettime(CLOCK_REALTIME, &ts) != 0)
+    if (clock_gettime(clk, &ts) != 0) {
+        if (!*logged) {
+            *logged = 1;
+            log_errno(what);
+        }
         return 0;
+    }
     return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
+uint64_t st_now_real_ns(void)
+{
+    static int logged;
+    return now_ns(CLOCK_REALTIME, "clock_gettime(CLOCK_REALTIME) (logged once)", &logged);
 }
 
 uint64_t st_now_mono_ns(void)
 {
-    struct timespec ts;
-    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
-        return 0;
-    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+    static int logged;
+    return now_ns(CLOCK_MONOTONIC, "clock_gettime(CLOCK_MONOTONIC) (logged once)", &logged);
 }

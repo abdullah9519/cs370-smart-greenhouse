@@ -163,8 +163,10 @@ static int create_segment(struct gh_store *st, uint64_t seg_no)
     st_seg_name(name, sizeof name, seg_no);
     int fd = openat(st->dirfd, name, O_WRONLY | O_CREAT | O_EXCL | O_APPEND | O_CLOEXEC, 0644);
     if (fd < 0) {
+        int e = errno; /* snprintf may change errno */
         char what[64];
         snprintf(what, sizeof what, "openat(%s, O_CREAT|O_EXCL)", name);
+        errno = e;
         set_failed(st, what);
         return -1;
     }
@@ -282,6 +284,16 @@ static int ensure_room(struct gh_store *st, size_t need)
 
 /* ---- recovery ---- */
 
+/* log_errno("store recovery: <op>(<name>)"), preserving errno. */
+static void log_errno_seg(const char *op, const char *name)
+{
+    int e = errno;
+    char what[96];
+    snprintf(what, sizeof what, "store recovery: %s(%s)", op, name);
+    errno = e;
+    log_errno(what);
+}
+
 struct rscan {
     bool have_data;
     uint64_t first_data_rec, last_data_rec, last_seq;
@@ -323,7 +335,7 @@ static int recover(struct gh_store *st, const uint64_t *segs, size_t n)
     int rr = st_read_segment(st->dirfd, last, &buf, &len);
     if (rr != 0) {
         if (rr == 1)
-            LOG_ERROR("store recovery: %s vanished during open", name);
+            LOG_ERROR("store recovery: segment %s vanished during open", name);
         return -1;
     }
     struct rscan s = {0};
@@ -333,7 +345,7 @@ static int recover(struct gh_store *st, const uint64_t *segs, size_t n)
 
     int fd = openat(st->dirfd, name, O_WRONLY | O_APPEND | O_CLOEXEC);
     if (fd < 0) {
-        LOG_ERROR("openat(%s, O_WRONLY): %s", name, strerror(errno));
+        log_errno_seg("openat O_WRONLY", name);
         return -1;
     }
     st->segfd = fd;
@@ -343,11 +355,11 @@ static int recover(struct gh_store *st, const uint64_t *segs, size_t n)
     if (res.good_off < len) {
         size_t discard = len - res.good_off;
         if (ftruncate(fd, (off_t)res.good_off) != 0) {
-            LOG_ERROR("ftruncate(%s, %zu): %s", name, res.good_off, strerror(errno));
+            log_errno_seg("ftruncate", name);
             return -1;
         }
         if (st_fsync(fd) != 0) {
-            LOG_ERROR("fsync(%s) after truncate: %s", name, strerror(errno));
+            log_errno_seg("fsync after truncate", name);
             return -1;
         }
         st->stats.fsync_file++;
@@ -359,8 +371,15 @@ static int recover(struct gh_store *st, const uint64_t *segs, size_t n)
     for (size_t i = n - 1; !s.have_data && i > 0; i--) {
         uint8_t *b;
         size_t l;
-        if (st_read_segment(st->dirfd, segs[i - 1], &b, &l) != 0)
+        int r = st_read_segment(st->dirfd, segs[i - 1], &b, &l);
+        if (r != 0) {
+            if (r == 1) { /* ENOENT is not logged by st_read_segment */
+                char older[32];
+                st_seg_name(older, sizeof older, segs[i - 1]);
+                LOG_ERROR("store recovery: segment %s vanished during open", older);
+            }
             return -1;
+        }
         struct st_seg_result r2;
         st_scan_buf(b, l, rscan_cb, &s, &r2);
         free(b);
