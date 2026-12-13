@@ -201,6 +201,13 @@ static void test_round_trip(void)
     CHECK(records_ok(&a, 10, 10));
     CHECK_EQ_INT(ss.yielded, 10);
     tu_vec_free(&a);
+
+    /* t_to_ns == 0 means no upper bound (zero-initialized opts work). */
+    struct gh_store_scan_opts open_end = {T_BASE_NS + 10000000ull, 0, 0};
+    memset(&a, 0, sizeof a);
+    CHECK_EQ_INT(gh_store_scan(dir, &open_end, tu_collect, &a, &ss), 0);
+    CHECK(records_ok(&a, 10, 90));
+    tu_vec_free(&a);
 }
 
 static void test_batching_counts(void)

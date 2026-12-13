@@ -120,7 +120,7 @@ int gh_store_scan(const char *dir, const struct gh_store_scan_opts *opts, gh_sto
 
     struct scan_ctx sc = {
         .t_from = opts ? opts->t_from_ns : 0,
-        .t_to = opts ? opts->t_to_ns : UINT64_MAX,
+        .t_to = opts && opts->t_to_ns ? opts->t_to_ns : UINT64_MAX, /* 0 = no bound */
         .cb = cb,
         .user = ctx,
         .ss = &ss,

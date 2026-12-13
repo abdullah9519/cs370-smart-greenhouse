@@ -263,7 +263,8 @@ exception to "every segment ends on a record boundary" (invariant 2).
 
 ### Reading: `gh_store_scan(dir, opts, cb, ctx, stats)`
 - **What it yields.** Records with `t_from ≤ msg.t_sample_ns < t_to`, in
-  `rec_no` order. Each one carries `seg_no`, `t_append_ns`, and, once joined,
+  `rec_no` order. `t_to_ns == 0` means no upper bound, so zero-initialized
+  opts (or opts NULL) yield everything. Each one carries `seg_no`, `t_append_ns`, and, once joined,
   `t_commit_ns`, `commit_seg_no` and `commit_flags`. `commit_flags` is
   NORMAL, RECOVERY, or −1 for unknown.
 - **Snapshot.** The segment list is taken once, at the start. Segments

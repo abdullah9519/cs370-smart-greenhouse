@@ -111,7 +111,7 @@ struct gh_store_rec {
 
 struct gh_store_scan_opts {
     uint64_t t_from_ns;   /* inclusive, on msg.t_sample_ns */
-    uint64_t t_to_ns;     /* exclusive                     */
+    uint64_t t_to_ns;     /* exclusive; 0 = no upper bound */
     unsigned pending_cap; /* 0 = GH_STORE_PENDING_DEFAULT  */
 };
 
