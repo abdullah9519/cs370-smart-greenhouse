@@ -237,3 +237,385 @@ the check isn't weakened.
   cuts valgrind's banner output and does not change which errors fail the run. Fixed
   before the first commit of the Makefile (`8d0a166`).
 - No test was changed.
+
+---
+
+## Episode 3 — Revised plan: the store design before and after my four changes
+
+### Context
+M3, `src/store`, Mechanism D. I asked for a plan first: invariants and the
+crash-consistency story, with no code until I approved. The agent wrote a plan, and I
+rejected it with four required changes. Only the revised plan was implemented
+(commits `63798af`, `21e4554`, `44a6442`, `6901562`).
+
+### What I asked
+The task prompt (excerpt):
+> Plan first; list invariants and the crash-consistency story before writing code.
+> ...
+> Wait for my approval of the plan before coding.
+
+My feedback on the first plan, verbatim (the reason given when I rejected it):
+> Good plan. Revise these before coding:1. Live reader vs writer: in gh_store_scan, an incomplete/bad record at the tail of   the LAST segment is end-of-data (log at DEBUG, not WARN) because the writer may be   mid-write. Bad records in non-last segments stay WARN. If a listed segment returns   ENOENT on open (retention deleted it), skip it silently. Add a test: scan while a   forked writer is appending; no WARN lines, no corrupt records.2. COMMIT join across segments: the pending DATA buffer must persist across segment   boundaries, since a batch's COMMIT can land in the next segment after rotation.   State the bound (>= batch_records + 1) and on overflow yield records with   commit_flags = -1 and count it in stats. Extend the rotation test: every record   except possibly the final batch gets a NORMAL commit time.3. FAILED state must be tested. Add a test-only fault hook (compiled only into test   builds via -DGH_STORE_TEST_HOOKS, never into the product) that makes write or   fsync fail after N calls. Test: store enters FAILED, appends return -1, the error   is logged, and close + reopen recovers with all previously committed records   intact.4. State explicitly that a single record is never split across segments, and add   an assertion in the rotation test that every segment ends on a record boundary.Keep everything else. Wait for my approval of the revised plan.
+
+### What the agent did
+It edited the plan file to address each point, then asked for approval again, which I
+gave. It wrote no code before that approval.
+
+### Evidence (verbatim)
+The first plan's scan API, as it stood before revision (`grep -n -A8 'Read-only, no
+lock'` on the plan file during the revision):
+```
+59:/* Read-only, no lock, no truncation; safe while a writer runs. */
+60-struct gh_store_rec { uint64_t rec_no, t_append_ns, t_commit_ns; int commit_flags; /* -1 unknown */
+61-                      struct gh_msg msg; };
+62-typedef int (*gh_store_cb)(const struct gh_store_rec *, void *ctx);   /* nonzero = stop */
+63-int  gh_store_scan(const char *dir, uint64_t t_from_ns, uint64_t t_to_ns, gh_store_cb, void *ctx);
+64-```
+65-- `gh_store_scan` returns records with `t_from ≤ msg.t_sample_ns < t_to`, in rec_no order.
+```
+
+The first plan's rotation test, replaced during the revision (this is the exact
+`old_string` of the agent's plan edit):
+```
+- **Rotation:** small `seg_max_bytes`.
+  - Several segments are created, each `≤ seg_max_bytes`.
+  - A scan across them is contiguous.
+  - Reopening continues the rec_no sequence.
+```
+
+The first plan's invariant 1 and its files line for the scanner, as the agent wrote
+them in the first plan:
+```
+1. **No corrupt record is ever returned.** A record is yielded only if its `len` is a
+   known size, its CRC matches, its kind is valid, and the embedded `gh_msg_decode`
+   returns 0. On a bad record, the reader stops reading that segment, logs the offset,
+   and moves on to the next segment.
+```
+```
+- `src/store/store_scan.c`: `gh_store_scan`, including the COMMIT join. A bounded pending
+  buffer of DATA records waits for their COMMIT; whatever is left at end-of-log is
+  yielded with `commit_flags = -1`.
+```
+In the first plan, the FAILED state appeared only as invariant 7 ("the store enters a
+FAILED state, where later appends return -1"). No test exercised it; its "Errors" test
+covered only flock, bad config and a missing directory.
+
+There was also no statement that a record never splits across segments. The plan said
+only: "Every segment is at most `seg_max_bytes`: the store rotates before any record
+that would not fit."
+
+**Summary of what the revised plan added** (all of it is in the approved plan text):
+1. **Live reader.** A bad or incomplete tail in the *last* listed segment is
+   end-of-data: DEBUG log, `tail_incomplete` counter. A bad record in a non-last
+   segment is corruption: WARN log, `corrupt_records` counter. A segment that hits
+   `ENOENT` is skipped silently and counted in `segments_vanished`. The segment list is
+   a snapshot taken once. There is a new live-reader test with a forked writer: 30
+   scans, in two variants (large and tight retention), checking for zero ` WARN ` and
+   ` ERROR ` lines.
+2. **COMMIT join.** The pending FIFO persists across segments. The bound is stated:
+   `pending_cap ≥ batch_records + 1`. The default is 1024 and the writer rejects
+   `batch_records > 1023`. On overflow a record is yielded with `-1` and
+   `pending_overflow` is counted. New fields: `seg_no` and `commit_seg_no` in
+   `gh_store_rec`, plus `struct gh_store_scan_opts` and `struct gh_store_scan_stats`.
+   The rotation test gained a mid-run check (every record except the final batch is
+   NORMAL), a `commit_seg_no > seg_no` check, and a `pending_cap = 2` overflow case.
+3. **FAILED state.**
+   - Test-only hook: `st_write`/`st_fsync` wrappers and
+     `gh_store_test_fault(kind, after_ok_calls, err)`, compiled only with
+     `-DGH_STORE_TEST_HOOKS`.
+   - A WRITE fault writes half the bytes first, so the tail is really torn.
+   - Separate Makefile test-object tree, with an `nm` check that the product library
+     has no hook symbol.
+   - Test plan: write and fsync fault cases, then reopen and check that every
+     committed record is intact.
+4. **No split records.** New invariant 4a: "A record is never split across
+   segments", enforced by the `seg_bytes + buffered + new_record ≤ seg_max_bytes`
+   check. The rotation test now checks that "every segment ends on a record
+   boundary" by walking each file independently.
+
+### My judgment
+[NOT RECORDED — Awwad]
+
+### What changed
+- The plan file was revised before any code existed. All four changes were then
+  implemented:
+  - live-reader handling: `src/store/store_scan.c`, plus `tests/test_store_crash.c`;
+  - cross-segment join with the stated bound: `store_scan.c`, plus
+    `test_rotation_and_commit_join`;
+  - fault hook and FAILED tests: `src/store/store.c`, `Makefile`, plus
+    `test_failed_state_*`;
+  - record-boundary check: `segments_tile()` in `tests/test_store.c`.
+- Beyond the plan: point 1's live test turned out to rarely hit the race paths it was
+  meant to cover. The agent added deterministic tests for them, which are covered in
+  Episode 5's mutation table (M6, M7).
+
+---
+
+## Episode 4 — The agent's own test expectation was wrong; the log corrected it
+
+### Context
+This happened while implementing the FAILED-state test (commit `21e4554`). The test
+works like this:
+1. Commit 12 records with `batch_records = 4`.
+2. Arm a one-shot fault.
+3. Append until a flush fails. The append of rec 15 completes the batch 12..15 and
+   triggers that flush.
+4. Reopen, then scan.
+
+The first version of the test expected between 12 and 15 records to survive.
+
+### What I asked
+Nothing specific to this. The standing instruction was: "Run make test, make asan,
+make memcheck; paste real output." CLAUDE.md also says "Never weaken, skip, or delete
+tests to make them pass."
+
+### What the agent did
+1. Ran the test. The fsync-fault case failed.
+2. Before changing anything, it read the test log and the kept temp directory to see
+   what really happened.
+3. From the log line `rec_no 12..15 had no COMMIT`, it concluded that the whole batch
+   12..15 had reached the file before the injected fsync failure. So 16 records
+   (0..15) legitimately survive, and its own bound `<= 15` was off by one: it left out
+   rec 15, the append that triggered the failing flush.
+4. It did not widen the bound. It replaced the range with exact expected counts per
+   fault kind, and exact discarded-byte counts as well.
+5. It also fixed a misleading log message the same log revealed.
+
+The value `a.n == 16` was not printed when the test first failed. The agent inferred
+it from the log line above. It was confirmed when the exact check
+`CHECK_EQ_INT(a.n, ... 16)` passed.
+
+### Evidence (verbatim)
+The failing run:
+```
+  FAIL tests/test_store.c:678: a.n >= 12 && a.n <= 15
+...
+  ok   test_failed_state_write_fault
+  FAIL test_failed_state_fsync_fault
+  ok   test_errors
+  11/12 tests passed, 497/498 checks passed
+  kept /tmp/gh_store_RKO7de for inspection (log: /tmp/gh_store_RKO7de/test.log)
+```
+The test log, from `grep -E 'recovery|FAILED|Input/output' test.log | tail -6`:
+```
+2026-12-13T03:53:51.890Z WARN  test_store[3522116] store recovery: seg-0000000000.log: discarded 76 bytes of torn tail; last good rec_no=12 seq=12 sensor=SOIL
+2026-12-13T03:53:51.891Z INFO  test_store[3522116] store recovery: rec_no 12..12 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-13T03:53:51.895Z ERROR test_store[3522116] fsync(segment): Input/output error (errno=5)
+2026-12-13T03:53:51.895Z ERROR test_store[3522116] store /tmp/gh_store_RKO7de/case12/data: entering FAILED state; close and reopen to recover
+2026-12-13T03:53:51.895Z WARN  test_store[3522116] store /tmp/gh_store_RKO7de/case12/data: closing in FAILED state; 4 buffered records dropped
+2026-12-13T03:53:51.896Z INFO  test_store[3522116] store recovery: rec_no 12..15 had no COMMIT; wrote RECOVERY COMMIT
+```
+- The first two lines are the write-fault case. Half of the 424-byte buffer
+  `[COMMIT 40][4 × DATA 96]` was written, which is 212 bytes. That covers the COMMIT,
+  rec 12, and 76 torn bytes. So 13 records survive and 76 bytes are discarded.
+- The last four lines are the fsync-fault case. All four DATA records were on disk.
+  The WARN line claims they were "dropped", but recovery then found and covered
+  12..15, so the message was wrong.
+
+The test change (the agent's edit, old → new):
+```
+    CHECK(a.n >= 12 && a.n <= 15);
+```
+```
+    /* WRITE fault wrote half of [COMMIT(8..11)][DATA 12..15] = 212 bytes:
+     * the COMMIT, rec 12, and 76 torn bytes -> 13 records survive.
+     * FSYNC fault: the whole batch was written, only fsync failed -> 16. */
+    CHECK_EQ_INT(a.n, kind == GH_STORE_FAULT_WRITE ? 13 : 16);
+```
+and
+```
+    if (kind == GH_STORE_FAULT_WRITE)
+        CHECK(s.recovered_bytes_discarded > 0); /* half-written batch was torn */
+```
+```
+    CHECK_EQ_INT(s.recovered_bytes_discarded, kind == GH_STORE_FAULT_WRITE ? 76 : 0);
+```
+The log-message change in `src/store/store.c` (old → new):
+```
+        LOG_WARN("store %s: closing in FAILED state; %u buffered records dropped", st->dir,
+                 st->buf_records);
+```
+```
+        LOG_WARN("store %s: closing in FAILED state; %u records of the failed batch are not "
+                 "confirmed durable (reopen recovers whatever reached the file)",
+                 st->dir, st->buf_records);
+```
+The rerun:
+```
+  ok   test_failed_state_write_fault
+  ok   test_failed_state_fsync_fault
+  ok   test_errors
+  12/12 tests passed, 499/499 checks passed
+```
+
+**Why exact counts are stricter, not weaker.**
+- **Fewer outcomes pass.** The old check accepted any of 4 outcomes (12, 13, 14 or 15
+  records) and rejected the correct one (16). The new check accepts exactly one outcome
+  per fault kind: 13 for a write fault, 16 for an fsync fault. A store that lost rec 15
+  after an fsync failure, or kept a half-written record after a write failure, fails
+  now. Under the old check, the first case would have passed.
+- **The byte count is exact.** The discarded-bytes check went from "> 0, write fault
+  only" to exactly 76 (write) and exactly 0 (fsync). So the fsync case now also proves
+  recovery threw nothing away.
+- **The rest is unchanged.** Records 0..11 must be NORMAL, later ones RECOVERY,
+  `records_ok` must hold (contiguous, exact content), and there must be zero corrupt or
+  incomplete records.
+
+### My judgment
+[NOT RECORDED — Awwad]
+
+### What changed
+- `tests/test_store.c`: exact survivor and discarded-byte counts in `failed_case()`.
+- `src/store/store.c`: accurate wording when a FAILED store closes.
+- Both are in commit `21e4554`.
+- No product behavior changed. The test now pins down the behavior the log showed.
+
+---
+
+## Episode 5 — Proving the tests can fail: mutation checks
+
+### Context
+During M3, several new store tests passed on their first run. The agent treated that
+as a reason for suspicion, not success. It deliberately broke the code to check that
+the tests can actually fail.
+
+### What I asked
+Nothing specific. Standing instructions: "Ask for evidence instead of accepting claims
+that something works" (CLAUDE.md), and "Tests (must exist and pass)" (the M3 prompt).
+
+### What the agent did
+- It copied `store.c` / `store_scan.c` into the session scratchpad and broke one thing
+  per copy with `sed`/`python`, each edit guarded by an `assert` that the target text
+  existed. It built each copy with the real tests and ran them.
+- The repo was never modified. Each mutation is a separate build.
+- The mutation builds used `gcc -std=c17 -Wall -Wextra -O1`, without `-Werror`. M3's
+  build printed an "unused function" warning for that reason.
+- M1–M3 were built without `-DGH_STORE_TEST_HOOKS`, because the hook did not exist yet.
+  M4–M7 were built with it.
+
+| # | Deliberate break | Result |
+|---|---|---|
+| M1 | Flush the pending FIFO at every segment start (no cross-segment COMMIT join) | caught by `test_rotation_and_commit_join` |
+| M2 | Remove the rotate in `flush_raw` when a queued COMMIT overflows the cap | **survived**: all tests passed |
+| M3 | `ensure_room` never rotates, only flushes | caught by `test_rotation_and_commit_join` and `test_rotation_exact_fit` |
+| M4 | No `ftruncate` of the torn tail during recovery | caught by `test_torn_every_offset_data`, `..._commit`, `test_garbage_appended`, `test_failed_state_write_fault` |
+| M5 | No RECOVERY COMMIT during recovery | caught by both torn tests and both FAILED tests |
+| M6 | Bad last-segment tail logged at WARN instead of DEBUG | caught by `test_garbage_appended` |
+| M7 | `ENOENT` on a listed segment treated as a scan error | caught by `test_scan_segment_vanishes` |
+
+**Why M2 survived.** The agent traced it to the guard being redundant. Every path that
+writes the buffer goes through `ensure_room()`, and `ensure_room()` already rotates when
+a queued COMMIT would not fit, so the guard in `flush_raw` could never change the
+outcome. The agent chose not to keep code it couldn't defend. It:
+- removed the guard;
+- documented that `ensure_room()` is the one place the segment cap is enforced;
+- added `test_rotation_exact_fit`. With `batch_records = 1` and
+  `seg_max_bytes = 96 + 30 × 136 = 4176`, segment 0 fills to exactly its cap, so every
+  queued COMMIT, including the final one written at close, has to move to segment 1.
+
+M3, run after that change, broke `ensure_room` itself. The new test caught it, with the
+file 40 bytes over the cap (one COMMIT).
+
+M6 and M7 target tests added because the live-reader runs never hit those paths
+(`in-progress tails seen 0, vanished segments 0` in every normal run; see Episode 3).
+
+### Evidence (verbatim)
+M1 and M2 (on the commit-1 code, before the guard was removed):
+```
+### M1: reset pending FIFO at each segment (no cross-segment join)
+1
+  FAIL tests/test_store.c:219: unknown <= 7
+  FAIL tests/test_store.c:220: unknown == 0 || first_unknown + unknown == a.n
+  FAIL tests/test_store.c:221: cross > 0
+  FAIL tests/test_store.c:232: ss.commit_unknown == 35, want 0
+  FAIL tests/test_store.c:236: all_normal
+  FAIL tests/test_store.c:252: ss.commit_unknown == 35, want 0
+### M2: no rotate when queued COMMIT overflows the segment cap
+1
+  5/5 tests passed, 380/380 checks passed
+```
+(The lone `1` is `grep -c` confirming that the mutation was applied.)
+
+After removing the guard and adding `test_rotation_exact_fit`:
+```
+  ok   test_rotation_exact_fit
+...
+  6/6 tests passed, 391/391 checks passed
+### M3: ensure_room never rotates (only flushes)
+/tmp/claude-5993/s/681893791670/scratchpad/mut/store.c:173:12: warning: ‘rotate’ defined but not used [-Wunused-function]
+  173 | static int rotate(struct gh_store *st)
+      |            ^~~~~~
+  FAIL tests/test_store.c:205: a.n > 0 && a.n <= 300 && a.n % 7 == 0
+  FAIL tests/test_store.c:221: cross > 0
+  FAIL tests/test_store.c:227: segments_tile(dir, c.seg_max_bytes, &nseg)
+  FAIL tests/test_store.c:228: nseg >= 3
+  FAIL tests/test_store.c:254: segments_tile(dir, c.seg_max_bytes, &nseg)
+  FAIL tests/test_store.c:287: file_size(p0) == 4216, want 4176
+  FAIL tests/test_store.c:290: segments_tile(dir, c.seg_max_bytes, &nseg)
+  FAIL tests/test_store.c:291: nseg == 0, want 2
+```
+The output was cut to its first 8 lines (`| head -8`), so which test names failed is not
+shown for M3. The line numbers 287–291 fall in `test_rotation_exact_fit`; 205–254 fall
+in `test_rotation_and_commit_join`.
+
+M4 and M5 (recovery):
+```
+### M4: no ftruncate of torn tail
+  FAIL test_torn_every_offset_data
+  FAIL test_torn_every_offset_commit
+  FAIL test_garbage_appended
+  FAIL test_failed_state_write_fault
+  8/12 tests passed, 492/499 checks passed
+### M5: no RECOVERY COMMIT
+  FAIL test_torn_every_offset_data
+  FAIL test_torn_every_offset_commit
+  FAIL test_failed_state_write_fault
+  FAIL test_failed_state_fsync_fault
+  8/12 tests passed, 495/499 checks passed
+```
+M6 and M7 (reader race paths):
+```
+### M6: last-segment tail logged at WARN
+  FAIL tests/test_store.c:568: log_count(" WARN ") == 135, want 134
+  FAIL tests/test_store.c:570: log_count("DEBUG test_store[") > 0
+  FAIL tests/test_store.c:568: log_count(" WARN ") == 137, want 136
+  FAIL tests/test_store.c:570: log_count("DEBUG test_store[") > 0
+  FAIL tests/test_store.c:568: log_count(" WARN ") == 139, want 138
+  FAIL tests/test_store.c:570: log_count("DEBUG test_store[") > 0
+  FAIL test_garbage_appended
+  12/13 tests passed, 515/521 checks passed
+### M7: ENOENT treated as a scan error
+  FAIL tests/test_store.c:687: gh_store_scan(dir, NULL, vanish_cb, &vc, &ss) == -1, want 0
+  FAIL tests/test_store.c:689: ss.segments_vanished == 0, want 1
+  FAIL tests/test_store.c:702: gaps == 0, want 1
+  FAIL tests/test_store.c:703: vc.v.n > 0 && vc.v.v[vc.v.n - 1].rec_no == 199
+  FAIL test_scan_segment_vanishes
+  12/13 tests passed, 517/521 checks passed
+```
+The fault hook is absent from the product library. Output from the commit-2 gate:
+```
+--- hook symbol count, product lib:
+0
+--- test lib:
+00000000000006f0 T gh_store_test_fault
+```
+Re-checked while writing this episode, against the current `build/`:
+```
+$ nm build/libgh.a | grep -c gh_store_test_fault
+0
+$ nm -A build/test/libgh.a | grep gh_store_test_fault
+build/test/libgh.a:store.o:00000000000006f0 T gh_store_test_fault
+```
+
+### My judgment
+[NOT RECORDED — Awwad]
+
+### What changed
+- `src/store/store.c`: removed the redundant post-flush rotate in `flush_raw`, and
+  documented `ensure_room()` as the single place the segment cap is enforced (commit
+  `63798af`).
+- `tests/test_store.c`: added `test_rotation_exact_fit` (commit `63798af`), and the
+  deterministic race-path tests `test_scan_segment_vanishes` plus the DEBUG/WARN
+  assertions in `test_garbage_appended` (commit `44a6442`).
+- The mutation copies lived only in the scratchpad. Nothing from them is in the repo.
+  The mutation commands are recorded only in this session's transcript.
