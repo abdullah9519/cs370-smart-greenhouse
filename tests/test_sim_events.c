@@ -74,9 +74,10 @@ static struct sim_event env_event(enum sim_ev_type type, double start_s, double 
 
 static void test_names_and_scenario_rules(void)
 {
-    static const char *const names[SIM_SCN_COUNT] = {"normal", "drought", "heat",
-                                                     "lowlight", "overwater", "combined"};
-    static const int watering[SIM_SCN_COUNT] = {1, 0, 1, 1, 1, 0};
+    static const char *const names[SIM_SCN_COUNT] = {
+        "normal", "drought", "heat", "lowlight", "overwater", "combined",
+        "dropout", "missing", "stuck", "spike", "drift", "recovery"};
+    static const int watering[SIM_SCN_COUNT] = {1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1};
     for (int i = 0; i < SIM_SCN_COUNT; i++) {
         enum sim_scenario id = SIM_SCN_COUNT;
         CHECK(strcmp(sim_scenario_name((enum sim_scenario)i), names[i]) == 0);
@@ -104,7 +105,7 @@ static void test_names_and_scenario_rules(void)
 
 static void test_builtin_events_loaded(void)
 {
-    static const size_t want[SIM_SCN_COUNT] = {0, 0, 1, 1, 5, 3};
+    static const size_t want[SIM_SCN_COUNT] = {0, 0, 1, 1, 5, 3, 1, 1, 1, 1, 1, 3};
     for (int i = 0; i < SIM_SCN_COUNT; i++) {
         const struct sim_event *table = NULL, *loaded = NULL;
         size_t n = sim_scenario_events((enum sim_scenario)i, &table);

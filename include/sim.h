@@ -25,7 +25,29 @@
  * (e.g. macOS libm vs glibc) may differ in the last bits of exp/sin/cos, so
  * datasets record the platform they were generated on.
  *
- * No heap allocation: struct sim is a plain value the caller owns. */
+ * No heap allocation: struct sim is a plain value the caller owns.
+ *
+ * The model is SYNTHETIC: it is not calibrated against physical sensors and
+ * must never be presented as real measurements.
+ *
+ * How a sensor worker (B2) is expected to use this API:
+ *   1. sim_init(&s, scenario, seed, NULL): the SAME scenario and seed in all
+ *      three workers (given by the supervisor), so they share one greenhouse.
+ *   2. sim_add_event() for each extra (e.g. CLI-injected) event, in the SAME
+ *      order in every worker and after every restart. Results depend on the
+ *      insertion order (last-bit floating point). Planned: one shared events
+ *      file in the run directory, read top to bottom, events named with
+ *      sim_event_name()/sim_event_lookup(), never by enum number. That file
+ *      is a run-directory contract change and needs Awwad's agreement first.
+ *   3. Each period: t = simulated seconds since the shared epoch, never going
+ *      backwards; rc = sim_measure(&s, my_sensor, t, &m).
+ *        rc == 1: set m.seq (counter, +1 per record SENT) and m.t_sample_ns
+ *                 (CLOCK_REALTIME), then send. m.backend stays SIM, so every
+ *                 consumer labels it SIMULATED.
+ *        rc == 0: missing sample: send nothing, do not advance seq.
+ *        rc <  0: programming error: log it.
+ *   A restarted worker repeats steps 1-2 and continues; it gets exactly the
+ *   readings the old worker would have produced (including stuck values). */
 #ifndef GH_SIM_H
 #define GH_SIM_H
 
@@ -72,6 +94,15 @@ enum sim_scenario {
     SIM_SCN_LOWLIGHT = 3, /* light cut to 15 % from day 2 on                  */
     SIM_SCN_OVERWATER = 4,/* extra 40 % waterings every 4 h on day 1          */
     SIM_SCN_COMBINED = 5, /* heat + clear sky + dry air, nobody waters        */
+    /* Sensor-fault scenarios: the normal greenhouse (owner waters), plus
+     * scheduled faults that change only what a sensor reports. */
+    SIM_SCN_DROPOUT = 6,  /* soil sensor unplugged 10 min (20:00 day 1)       */
+    SIM_SCN_MISSING = 7,  /* climate samples lost 30 % of the time, 14-16 h   */
+    SIM_SCN_STUCK = 8,    /* climate sensor frozen 26-32 h                     */
+    SIM_SCN_SPIKE = 9,    /* soil +40 % spikes on ~5 % of samples, 12-36 h    */
+    SIM_SCN_DRIFT = 10,   /* soil reading creeps up 1 %/h, 30-54 h            */
+    SIM_SCN_RECOVERY = 11,/* light unplugged, soil stuck, climate drifting, one
+                           * after another; each recovers                       */
     SIM_SCN_COUNT
 };
 
@@ -99,7 +130,8 @@ enum sim_scenario {
  * then sim_add_event calls in call order). Floating-point sums can differ in
  * the last bit if that order changes, so bit-identical reproducibility needs
  * the same seed, parameters, events in the same insertion order, platform
- * and build. (Keeping several processes' event lists in step is B1.2b/B2.)
+ * and build. (Keeping several processes' event lists in step is B2's job:
+ * see "How a sensor worker (B2) is expected to use this API" at the top.)
  *
  * Sensor-fault events (unplug, missing, stuck, spike, drift) target ONE
  * sensor and change only what that sensor REPORTS, never the true
@@ -162,8 +194,9 @@ int sim_event_is_fault(enum sim_ev_type t);
 int sim_event_active(const struct sim_event *e, double t_s);
 
 /* Strength 0..1 of an event at t_s: 0 outside the window; inside, the 30 min
- * ramp for heat/lowlight/clearsky/dryair, and exactly 1 for WATER (which is
- * not ramped: its water is spread evenly over the whole window). */
+ * ramp for heat/lowlight/clearsky/dryair, and exactly 1 for WATER (its water
+ * is spread evenly over the whole window) and for every fault type (faults
+ * switch on and off; they are not ramped). */
 double sim_event_ramp(const struct sim_event *e, double t_s);
 
 /* Would e be accepted by sim_add_event(s, e)? NULL if yes, else a reason.

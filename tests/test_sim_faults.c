@@ -343,10 +343,11 @@ static void test_same_events_same_order_identical(void)
     CHECK(same);
 }
 
-/* Built-in environmental scenarios contain no faults, and still load. */
+/* Built-in environmental scenarios (normal .. combined) contain no faults,
+ * and still load. (The fault scenarios are checked further below.) */
 static void test_environment_scenarios_have_no_faults(void)
 {
-    for (int sc = 0; sc < SIM_SCN_COUNT; sc++) {
+    for (int sc = SIM_SCN_NORMAL; sc <= SIM_SCN_COMBINED; sc++) {
         const struct sim_event *ev = NULL;
         size_t n = sim_scenario_events((enum sim_scenario)sc, &ev);
         for (size_t i = 0; i < n; i++)
@@ -497,6 +498,12 @@ static void test_fault_at_time_zero(void)
     init_normal(&s, 21);
     struct sim_event e = fault(SIM_EV_UNPLUG, GH_SENSOR_LIGHT, 0.0, 60.0, 0, 0);
     CHECK_EQ_INT(sim_add_event(&s, &e), 0);
+    /* Faults switch on and off: full strength from the first instant. */
+    for (size_t k = 0; k < N_FAULTS; k++) {
+        struct sim_event f = valid_fault(k_faults[k], GH_SENSOR_SOIL, 0.0, 60.0);
+        CHECK(sim_event_ramp(&f, 0.0) == 1.0 && sim_event_ramp(&f, 59.9) == 1.0);
+        CHECK(sim_event_ramp(&f, 60.0) == 0.0);
+    }
     struct gh_msg m;
     CHECK_EQ_INT(meas(&s, GH_SENSOR_LIGHT, 0.0, &m), 1);
     CHECK(m.status == GH_STATUS_FAULT && isnan(m.lux));
@@ -780,6 +787,254 @@ static void test_all_fault_records_meet_contract(void)
     CHECK(sent > 0 && skipped > 0);
 }
 
+/* ==== step 5: built-in fault scenarios ==== */
+
+static const enum sim_scenario k_fault_scn[] = {SIM_SCN_DROPOUT, SIM_SCN_MISSING, SIM_SCN_STUCK,
+                                                SIM_SCN_SPIKE, SIM_SCN_DRIFT, SIM_SCN_RECOVERY};
+#define N_FAULT_SCN (sizeof k_fault_scn / sizeof k_fault_scn[0])
+
+static int same_event(const struct sim_event *a, const struct sim_event *b)
+{
+    return a->type == b->type && a->target == b->target && a->start_s == b->start_s &&
+           a->end_s == b->end_s && a->mag == b->mag && a->prob == b->prob;
+}
+
+/* Names, the watering rule (the owner still waters), defaults, and that the
+ * scenarios contain only fault events (environment = normal greenhouse). */
+static void test_fault_scenarios_registered(void)
+{
+    static const char *const names[N_FAULT_SCN] = {"dropout", "missing", "stuck",
+                                                   "spike", "drift", "recovery"};
+    struct sim_params normal;
+    CHECK_EQ_INT(sim_params_for_scenario(SIM_SCN_NORMAL, &normal), 0);
+    for (size_t i = 0; i < N_FAULT_SCN; i++) {
+        enum sim_scenario sc = k_fault_scn[i], found = SIM_SCN_NORMAL;
+        CHECK(strcmp(sim_scenario_name(sc), names[i]) == 0);
+        CHECK_EQ_INT(sim_scenario_lookup(names[i], &found), 0);
+        CHECK(found == sc);
+
+        struct sim_params p;
+        CHECK_EQ_INT(sim_params_for_scenario(sc, &p), 0);
+        CHECK(p.watering == 1 && p.soil_start_pct == normal.soil_start_pct);
+        CHECK(sim_params_check_scenario(sc, &p) == NULL);
+        p.watering = 0;
+        const char *why = sim_params_check_scenario(sc, &p);
+        CHECK(why != NULL && strstr(why, names[i]) != NULL);
+
+        const struct sim_event *ev = NULL;
+        size_t n = sim_scenario_events(sc, &ev);
+        CHECK(n >= 1);
+        for (size_t k = 0; k < n; k++)
+            CHECK(sim_event_is_fault(ev[k].type));
+
+        struct sim s;
+        int rc = sim_init(&s, names[i], 1, NULL);
+        CHECK_EQ_INT(rc, 0);
+        if (rc != 0)
+            continue; /* never read a simulator that failed to initialize */
+        const struct sim_event *loaded = NULL;
+        CHECK_EQ_INT(sim_events(&s, &loaded), n);
+    }
+}
+
+/* 1 if scenario sc has exactly these n events. Compares event data only
+ * when the count is right, so a missing table row fails cleanly instead of
+ * reading through a NULL pointer. */
+static int schedule_is(enum sim_scenario sc, const struct sim_event *want, size_t n)
+{
+    const struct sim_event *ev = NULL;
+    if (sim_scenario_events(sc, &ev) != n || ev == NULL) {
+        fprintf(stderr, "  scenario %s: wrong number of events\n", sim_scenario_name(sc));
+        return 0;
+    }
+    for (size_t k = 0; k < n; k++)
+        if (!same_event(&ev[k], &want[k]))
+            return 0;
+    return 1;
+}
+
+/* The exact schedule of each scenario (t = 0 is midnight). */
+static void test_fault_scenario_definitions(void)
+{
+    const struct sim_event want_dropout = fault(SIM_EV_UNPLUG, GH_SENSOR_SOIL, 20 * HOUR, 20 * HOUR + 600.0, 0, 0);
+    const struct sim_event want_missing = fault(SIM_EV_MISSING, GH_SENSOR_CLIMATE, 14 * HOUR, 16 * HOUR, 0, 0.3);
+    const struct sim_event want_stuck = fault(SIM_EV_STUCK, GH_SENSOR_CLIMATE, 26 * HOUR, 32 * HOUR, 0, 0);
+    const struct sim_event want_spike = fault(SIM_EV_SPIKE, GH_SENSOR_SOIL, 12 * HOUR, 36 * HOUR, 40.0, 0.05);
+    const struct sim_event want_drift = fault(SIM_EV_DRIFT, GH_SENSOR_SOIL, 30 * HOUR, 54 * HOUR, 1.0, 0);
+    const struct sim_event want_recovery[] = {
+        fault(SIM_EV_UNPLUG, GH_SENSOR_LIGHT, 10 * HOUR, 10.5 * HOUR, 0, 0),
+        fault(SIM_EV_STUCK, GH_SENSOR_SOIL, 20 * HOUR, 26 * HOUR, 0, 0),
+        fault(SIM_EV_DRIFT, GH_SENSOR_CLIMATE, 40 * HOUR, 46 * HOUR, 0.5, 0),
+    };
+    CHECK(schedule_is(SIM_SCN_DROPOUT, &want_dropout, 1));
+    CHECK(schedule_is(SIM_SCN_MISSING, &want_missing, 1));
+    CHECK(schedule_is(SIM_SCN_STUCK, &want_stuck, 1));
+    CHECK(schedule_is(SIM_SCN_SPIKE, &want_spike, 1));
+    CHECK(schedule_is(SIM_SCN_DRIFT, &want_drift, 1));
+    CHECK(schedule_is(SIM_SCN_RECOVERY, want_recovery, 3));
+}
+
+/* Measure the scenario sim and the normal sim at t and compare. */
+static int readings_equal(struct sim *a, struct sim *b, enum gh_sensor id, double t)
+{
+    struct gh_msg ma, mb;
+    int ra = meas(a, id, t, &ma), rb = meas(b, id, t, &mb);
+    return ra == rb && same_msg(&ma, &mb);
+}
+
+/* Each fault scenario behaves as its schedule says, next to the normal
+ * scenario with the same seed: same true environment always, same readings
+ * outside the fault windows, the planned effect inside. */
+static void test_fault_scenarios_behave(void)
+{
+    const uint64_t seed = 40;
+    struct sim n;
+    init_normal(&n, seed);
+
+    /* Truth is the normal greenhouse in every fault scenario; every record
+     * meets the shared contract. */
+    for (size_t i = 0; i < N_FAULT_SCN; i++) {
+        struct sim f;
+        int rc = sim_init(&f, sim_scenario_name(k_fault_scn[i]), seed, NULL);
+        CHECK_EQ_INT(rc, 0);
+        if (rc != 0)
+            continue;
+        int same_truth = 1, contract = 1;
+        for (double t = 0.0; t <= 72 * HOUR; t += 300.0) {
+            struct sim_env a = truth(&n, t), b = truth(&f, t);
+            same_truth &= same_bits(a.temp_c, b.temp_c) && same_bits(a.rh_pct, b.rh_pct) &&
+                          same_bits(a.lux, b.lux) && same_bits(a.soil_pct, b.soil_pct);
+            for (int id = 0; id < GH_SENSOR_COUNT; id++) {
+                struct gh_msg m;
+                (void)meas(&f, (enum gh_sensor)id, t, &m);
+                contract &= contract_ok(&m);
+            }
+        }
+        if (!same_truth || !contract)
+            fprintf(stderr, "  scenario %s: truth %d contract %d\n",
+                    sim_scenario_name(k_fault_scn[i]), same_truth, contract);
+        CHECK(same_truth && contract);
+    }
+
+    /* s always holds a valid simulator: if a scenario fails to initialize,
+     * sim_init leaves s as it was, the CHECK fails, and nothing reads
+     * uninitialized memory. */
+    struct sim s;
+    init_normal(&s, seed);
+    struct gh_msg m, mn;
+
+    /* dropout: soil unplugged 20:00-20:10, nothing else touched. */
+    CHECK_EQ_INT(sim_init(&s, "dropout", seed, NULL), 0);
+    CHECK(readings_equal(&s, &n, GH_SENSOR_SOIL, 20 * HOUR - 10.0));
+    CHECK_EQ_INT(meas(&s, GH_SENSOR_SOIL, 20 * HOUR + 300.0, &m), 1);
+    CHECK(m.status == GH_STATUS_FAULT && isnan(m.soil_pct));
+    CHECK(readings_equal(&s, &n, GH_SENSOR_SOIL, 20 * HOUR + 600.0)); /* recovered */
+    CHECK(readings_equal(&s, &n, GH_SENSOR_CLIMATE, 20 * HOUR + 300.0));
+    CHECK(readings_equal(&s, &n, GH_SENSOR_LIGHT, 20 * HOUR + 300.0));
+
+    /* missing: about 30 % of climate samples lost 14-16 h, none outside. */
+    CHECK_EQ_INT(sim_init(&s, "missing", seed, NULL), 0);
+    int lost = 0, total = 0, lost_outside = 0;
+    for (double t = 13 * HOUR; t < 17 * HOUR; t += 1.0) {
+        int rc = meas(&s, GH_SENSOR_CLIMATE, t, &m);
+        if (t >= 14 * HOUR && t < 16 * HOUR) {
+            total++;
+            lost += rc == 0;
+        } else {
+            lost_outside += rc == 0;
+        }
+    }
+    CHECK(lost * 100 >= total * 25 && lost * 100 <= total * 35);
+    CHECK_EQ_INT(lost_outside, 0);
+
+    /* stuck: climate frozen at its 26 h reading until 32 h. */
+    CHECK_EQ_INT(sim_init(&s, "stuck", seed, NULL), 0);
+    (void)meas(&n, GH_SENSOR_CLIMATE, 26 * HOUR, &mn);
+    for (double t = 26 * HOUR; t < 32 * HOUR; t += 900.0) {
+        (void)meas(&s, GH_SENSOR_CLIMATE, t, &m);
+        CHECK(same_bits(m.temp_c, mn.temp_c) && same_bits(m.rh_pct, mn.rh_pct));
+    }
+    CHECK(readings_equal(&s, &n, GH_SENSOR_CLIMATE, 32 * HOUR));
+
+    /* spike: +40 % on some soil samples 12-36 h, only there. */
+    CHECK_EQ_INT(sim_init(&s, "spike", seed, NULL), 0);
+    int hits = 0, samples = 0, bad = 0;
+    for (double t = 10 * HOUR; t < 38 * HOUR; t += 10.0) {
+        (void)meas(&s, GH_SENSOR_SOIL, t, &m);
+        (void)meas(&n, GH_SENSOR_SOIL, t, &mn);
+        int hit = !same_bits(m.soil_pct, mn.soil_pct);
+        if (t >= 12 * HOUR && t < 36 * HOUR) {
+            samples++;
+            hits += hit;
+            bad += hit && !same_bits(m.soil_pct, mn.soil_pct + 40.0);
+        } else {
+            bad += hit;
+        }
+    }
+    CHECK_EQ_INT(bad, 0);
+    CHECK(hits * 100 >= samples * 3 && hits * 100 <= samples * 7); /* ~5 % */
+
+    /* drift: soil reads 12 % high at 42 h, exact again at 54 h. */
+    CHECK_EQ_INT(sim_init(&s, "drift", seed, NULL), 0);
+    (void)meas(&s, GH_SENSOR_SOIL, 42 * HOUR, &m);
+    (void)meas(&n, GH_SENSOR_SOIL, 42 * HOUR, &mn);
+    CHECK(fabs((m.soil_pct - mn.soil_pct) - 12.0) < 1e-9);
+    CHECK(readings_equal(&s, &n, GH_SENSOR_SOIL, 54 * HOUR));
+}
+
+/* recovery: three faults, one after another; each sensor returns to the
+ * normal reading as soon as its fault ends, and nothing else differs. */
+static void test_recovery_scenario(void)
+{
+    const uint64_t seed = 41;
+    struct sim r, n;
+    CHECK_EQ_INT(sim_init(&r, "recovery", seed, NULL), 0);
+    init_normal(&n, seed);
+    struct gh_msg m, mn;
+
+    CHECK_EQ_INT(meas(&r, GH_SENSOR_LIGHT, 10.25 * HOUR, &m), 1);
+    CHECK(m.status == GH_STATUS_FAULT && isnan(m.lux));
+    CHECK(readings_equal(&r, &n, GH_SENSOR_LIGHT, 10.5 * HOUR));
+
+    (void)meas(&n, GH_SENSOR_SOIL, 20 * HOUR, &mn);
+    (void)meas(&r, GH_SENSOR_SOIL, 23 * HOUR, &m);
+    CHECK(same_bits(m.soil_pct, mn.soil_pct));
+    CHECK(readings_equal(&r, &n, GH_SENSOR_SOIL, 26 * HOUR));
+
+    (void)meas(&r, GH_SENSOR_CLIMATE, 43 * HOUR, &m);
+    (void)meas(&n, GH_SENSOR_CLIMATE, 43 * HOUR, &mn);
+    CHECK(fabs((m.temp_c - mn.temp_c) - 1.5) < 1e-9);
+    CHECK(same_bits(m.rh_pct, mn.rh_pct));
+    CHECK(readings_equal(&r, &n, GH_SENSOR_CLIMATE, 46 * HOUR));
+
+    /* Outside every fault window, all three sensors match the normal run. */
+    const struct sim_event *ev;
+    size_t nev = sim_events(&r, &ev);
+    int outside_same = 1;
+    for (double t = 0.0; t <= 72 * HOUR; t += 120.0)
+        for (int id = 0; id < GH_SENSOR_COUNT; id++) {
+            int in_fault = 0;
+            for (size_t k = 0; k < nev; k++)
+                in_fault |= ev[k].target == (enum gh_sensor)id && sim_event_active(&ev[k], t);
+            if (!in_fault)
+                outside_same &= readings_equal(&r, &n, (enum gh_sensor)id, t);
+        }
+    CHECK(outside_same);
+
+    /* A worker restarted in the middle of the stuck-soil window reports the
+     * same frozen value as one that has been running all along. */
+    struct sim running, fresh;
+    CHECK_EQ_INT(sim_init(&running, "recovery", seed, NULL), 0);
+    for (double t = 0.0; t <= 22 * HOUR; t += 10.0)
+        (void)meas(&running, GH_SENSOR_SOIL, t, &m);
+    CHECK_EQ_INT(sim_init(&fresh, "recovery", seed, NULL), 0);
+    int same = 1;
+    for (double t = 22 * HOUR; t <= 28 * HOUR; t += 60.0)
+        for (int id = 0; id < GH_SENSOR_COUNT; id++)
+            same &= readings_equal(&running, &fresh, (enum gh_sensor)id, t);
+    CHECK(same);
+}
+
 int main(void)
 {
     printf("test_sim_faults\n");
@@ -804,5 +1059,9 @@ int main(void)
     RUN(test_stuck_soil_cache_cleared_by_env_event);
     RUN(test_backward_query_with_faults);
     RUN(test_all_fault_records_meet_contract);
+    RUN(test_fault_scenarios_registered);
+    RUN(test_fault_scenario_definitions);
+    RUN(test_fault_scenarios_behave);
+    RUN(test_recovery_scenario);
     return TEST_REPORT();
 }

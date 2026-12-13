@@ -26,7 +26,9 @@ static const char *const k_ev_names[SIM_EV_COUNT] = {
 
 const char *sim_event_name(enum sim_ev_type t)
 {
-    if ((unsigned)t >= SIM_EV_COUNT)
+    /* An enum value added without a name reads as "invalid" instead of
+     * crashing; the name tests then fail clearly. */
+    if ((unsigned)t >= SIM_EV_COUNT || !k_ev_names[t])
         return "invalid";
     return k_ev_names[t];
 }
@@ -36,7 +38,7 @@ int sim_event_lookup(const char *name, enum sim_ev_type *out)
     if (!name || !out)
         return -1;
     for (int i = 0; i < SIM_EV_COUNT; i++) {
-        if (strcmp(name, k_ev_names[i]) == 0) {
+        if (k_ev_names[i] && strcmp(name, k_ev_names[i]) == 0) {
             *out = (enum sim_ev_type)i;
             return 0;
         }

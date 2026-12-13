@@ -171,6 +171,17 @@ static void test_different_seeds_vary(void)
 
 /* ---- valid ranges ---- */
 
+/* 1 if a fault event on sensor id is active at t in this simulator. */
+static int fault_active(const struct sim *s, enum gh_sensor id, double t)
+{
+    const struct sim_event *ev = NULL;
+    size_t n = sim_events(s, &ev);
+    for (size_t i = 0; i < n; i++)
+        if (sim_event_is_fault(ev[i].type) && ev[i].target == id && sim_event_active(&ev[i], t))
+            return 1;
+    return 0;
+}
+
 static void test_ranges_all_scenarios_and_seeds(void)
 {
     struct sim_params d;
@@ -196,6 +207,17 @@ static void test_ranges_all_scenarios_and_seeds(void)
                 ok_truth &= e.soil_pct >= 0.0 && e.soil_pct <= 100.0;
                 ok_truth &= e.vpd_kpa >= 0.0 && isfinite(e.vpd_kpa);
                 for (int id = 0; id < GH_SENSOR_COUNT; id++) {
+                    /* Inside a scheduled fault on this sensor the reading is
+                     * deliberately abnormal (tested in test_sim_faults.c);
+                     * here it must still be a valid, SIMULATED record, sent
+                     * (1) or skipped (0). Everywhere else: the strict checks. */
+                    if (fault_active(&s, (enum gh_sensor)id, t)) {
+                        struct gh_msg f;
+                        int rc = sim_measure(&s, (enum gh_sensor)id, t, &f);
+                        ok_meas &= (rc == 0 || rc == 1) && gh_msg_validate(&f) == 0 &&
+                                   f.backend == GH_BACKEND_SIM;
+                        continue;
+                    }
                     struct gh_msg m = measure(&s, (enum gh_sensor)id, t);
                     ok_meas &= gh_msg_validate(&m) == 0 && m.status == GH_STATUS_OK;
                     if (id == GH_SENSOR_SOIL)

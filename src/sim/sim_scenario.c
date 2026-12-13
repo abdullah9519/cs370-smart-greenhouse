@@ -6,7 +6,8 @@
  * so 33 h = 09:00 on day 2); a different start_hour shifts the clock time,
  * not the elapsed time. Heat/lowlight/clearsky/dryair ramp in and out over
  * 30 min (SIM_EV_RAMP_S); water is spread evenly over its window.
- * Sensor-fault scenarios come in B1.2b. */
+ * Sensor-fault scenarios use the normal greenhouse (the owner waters) plus
+ * scheduled faults; faults change only what one sensor reports. */
 #include "sim.h"
 
 #include <math.h>
@@ -14,6 +15,8 @@
 
 #define H 3600.0
 #define ENV(type, start_s, end_s, mag) {(type), SIM_TARGET_NONE, (start_s), (end_s), (mag), 0.0}
+#define FAULT(type, target, start_s, end_s, mag, prob) \
+    {(type), (target), (start_s), (end_s), (mag), (prob)}
 
 /* Heat wave: +10 C on day 2, 09:00-19:00. */
 static const struct sim_event k_ev_heat[] = {
@@ -38,6 +41,37 @@ static const struct sim_event k_ev_combined[] = {
     ENV(SIM_EV_DRYAIR, 33 * H, 43 * H, 0.6),
 };
 
+/* Soil sensor unplugged for ten minutes at 20:00 on day 1 (the assignment's
+ * "unplug a sensor for ten minutes", simulated). */
+static const struct sim_event k_ev_dropout[] = {
+    FAULT(SIM_EV_UNPLUG, GH_SENSOR_SOIL, 20 * H, 20 * H + 600.0, 0.0, 0.0),
+};
+/* Flaky climate link: 30 % of samples lost, 14:00-16:00 on day 1. */
+static const struct sim_event k_ev_missing[] = {
+    FAULT(SIM_EV_MISSING, GH_SENSOR_CLIMATE, 14 * H, 16 * H, 0.0, 0.3),
+};
+/* Climate sensor frozen for six hours, 02:00-08:00 on day 2. */
+static const struct sim_event k_ev_stuck[] = {
+    FAULT(SIM_EV_STUCK, GH_SENSOR_CLIMATE, 26 * H, 32 * H, 0.0, 0.0),
+};
+/* Soil sensor glitches: +40 % on about 5 % of samples, 12:00 day 1 to
+ * 12:00 day 2 (a jump far larger than the 0.8 % noise). */
+static const struct sim_event k_ev_spike[] = {
+    FAULT(SIM_EV_SPIKE, GH_SENSOR_SOIL, 12 * H, 36 * H, 40.0, 0.05),
+};
+/* Soil reading creeps up 1 % per hour for a day (06:00 day 2 to 06:00
+ * day 3), so it looks wetter than it is; it is recalibrated at the end. */
+static const struct sim_event k_ev_drift[] = {
+    FAULT(SIM_EV_DRIFT, GH_SENSOR_SOIL, 30 * H, 54 * H, 1.0, 0.0),
+};
+/* Three faults, one after another, on three different sensors; each one
+ * ends and the sensor recovers. Good for demos and recovery tests. */
+static const struct sim_event k_ev_recovery[] = {
+    FAULT(SIM_EV_UNPLUG, GH_SENSOR_LIGHT, 10 * H, 10.5 * H, 0.0, 0.0),
+    FAULT(SIM_EV_STUCK, GH_SENSOR_SOIL, 20 * H, 26 * H, 0.0, 0.0),
+    FAULT(SIM_EV_DRIFT, GH_SENSOR_CLIMATE, 40 * H, 46 * H, 0.5, 0.0),
+};
+
 #define N_OF(a) (sizeof(a) / sizeof((a)[0]))
 
 static const struct {
@@ -54,6 +88,12 @@ static const struct {
     [SIM_SCN_LOWLIGHT] = {"lowlight", 1, "scenario lowlight requires watering = 1 (owner waters)", 55.0, k_ev_lowlight, N_OF(k_ev_lowlight)},
     [SIM_SCN_OVERWATER] = {"overwater", 1, "scenario overwater requires watering = 1 (owner waters)", 55.0, k_ev_overwater, N_OF(k_ev_overwater)},
     [SIM_SCN_COMBINED] = {"combined", 0, "scenario combined requires watering = 0 (nobody waters)", 55.0, k_ev_combined, N_OF(k_ev_combined)},
+    [SIM_SCN_DROPOUT] = {"dropout", 1, "scenario dropout requires watering = 1 (owner waters)", 55.0, k_ev_dropout, N_OF(k_ev_dropout)},
+    [SIM_SCN_MISSING] = {"missing", 1, "scenario missing requires watering = 1 (owner waters)", 55.0, k_ev_missing, N_OF(k_ev_missing)},
+    [SIM_SCN_STUCK] = {"stuck", 1, "scenario stuck requires watering = 1 (owner waters)", 55.0, k_ev_stuck, N_OF(k_ev_stuck)},
+    [SIM_SCN_SPIKE] = {"spike", 1, "scenario spike requires watering = 1 (owner waters)", 55.0, k_ev_spike, N_OF(k_ev_spike)},
+    [SIM_SCN_DRIFT] = {"drift", 1, "scenario drift requires watering = 1 (owner waters)", 55.0, k_ev_drift, N_OF(k_ev_drift)},
+    [SIM_SCN_RECOVERY] = {"recovery", 1, "scenario recovery requires watering = 1 (owner waters)", 55.0, k_ev_recovery, N_OF(k_ev_recovery)},
 };
 
 void sim_params_default(struct sim_params *p)
@@ -132,7 +172,9 @@ const char *sim_params_check(const struct sim_params *p)
 
 const char *sim_scenario_name(enum sim_scenario s)
 {
-    if ((unsigned)s >= SIM_SCN_COUNT)
+    /* A row left empty (an enum value added without a table entry) reads as
+     * "invalid" instead of crashing; the name tests then fail clearly. */
+    if ((unsigned)s >= SIM_SCN_COUNT || !k_scn[s].name)
         return "invalid";
     return k_scn[s].name;
 }
@@ -142,7 +184,7 @@ int sim_scenario_lookup(const char *name, enum sim_scenario *out)
     if (!name || !out)
         return -1;
     for (int i = 0; i < SIM_SCN_COUNT; i++) {
-        if (strcmp(name, k_scn[i].name) == 0) {
+        if (k_scn[i].name && strcmp(name, k_scn[i].name) == 0) {
             *out = (enum sim_scenario)i;
             return 0;
         }
