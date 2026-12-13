@@ -22,6 +22,8 @@ enum {
     STREAM_NOISE_TEMP = 11,
     STREAM_NOISE_RH = 12,
     STREAM_NOISE_LUX = 13,
+    STREAM_MISSING = 20, /* + sensor id: is this sample lost?  */
+    STREAM_SPIKE = 30,   /* + sensor id: is this sample a spike? */
 };
 
 static double clamp(double v, double lo, double hi)
@@ -229,6 +231,10 @@ int sim_add_event(struct sim *s, const struct sim_event *e)
      * they keep the cache. */
     if (!sim_event_is_fault(e->type) && (double)s->soil_step * SIM_SOIL_STEP_S > e->start_s)
         soil_reset(s);
+    /* Any environment event may change past soil, so frozen stuck-soil
+     * values must be recomputed. */
+    if (!sim_event_is_fault(e->type))
+        memset(s->latch_ok, 0, sizeof s->latch_ok);
     return 0;
 }
 
@@ -244,25 +250,33 @@ int sim_truth_at(struct sim *s, double t_s, struct sim_env *out)
     return 0;
 }
 
-int sim_measure(struct sim *s, enum gh_sensor id, double t_s, struct gh_msg *out)
+/* ---- measurements ---- */
+
+/* Every per-sample random number is keyed by the sample time in ms, not by a
+ * call counter, so the same simulated time always gets the same value. */
+static uint64_t tick_of(double t_s)
 {
-    if (!s || !out || !valid_time(t_s) || (unsigned)id >= GH_SENSOR_COUNT)
-        return -1;
+    return (uint64_t)llround(t_s * 1000.0);
+}
 
-    /* Noise is keyed by the sample time in ms, not by a call counter, so the
-     * same simulated time always gets the same noise. */
-    uint64_t tick = (uint64_t)llround(t_s * 1000.0);
-    gh_msg_init(out, id, GH_BACKEND_SIM);
-    out->t_sample_ns = (uint64_t)llround(t_s * 1e9);
+/* Soil sensor output for a given true soil value: noise, then clamp. */
+static double soil_reading(const struct sim *s, double soil_true, uint64_t tick)
+{
+    return clamp(soil_true + s->p.noise_soil_pct * sim_gauss(s->seed, STREAM_NOISE_SOIL, tick),
+                 0.0, 100.0);
+}
 
+/* Clean reading (no faults): true value + noise, clamped to the sensor's
+ * range like a real sensor saturating. Fills the owned fields of *out. */
+static void clean_fields(struct sim *s, enum gh_sensor id, double t_s, uint64_t tick,
+                         struct gh_msg *out)
+{
     const struct sim_params *p = &s->p;
     double temp_c, rh_pct, lux;
     switch (id) {
     case GH_SENSOR_SOIL:
         soil_advance_to(s, t_s);
-        out->soil_pct = clamp(s->soil_pct + p->noise_soil_pct *
-                                                sim_gauss(s->seed, STREAM_NOISE_SOIL, tick),
-                              0.0, 100.0);
+        out->soil_pct = soil_reading(s, s->soil_pct, tick);
         break;
     case GH_SENSOR_CLIMATE:
         air_at(s, t_s, &temp_c, &rh_pct, &lux);
@@ -270,13 +284,122 @@ int sim_measure(struct sim *s, enum gh_sensor id, double t_s, struct gh_msg *out
         out->rh_pct = clamp(rh_pct + p->noise_rh_pct * sim_gauss(s->seed, STREAM_NOISE_RH, tick),
                             0.0, 100.0);
         break;
-    case GH_SENSOR_LIGHT:
+    default: /* GH_SENSOR_LIGHT (id is checked by the caller) */
         air_at(s, t_s, &temp_c, &rh_pct, &lux);
         out->lux = fmax(0.0, lux + (p->noise_lux_frac * lux + p->noise_lux_abs) *
                                        sim_gauss(s->seed, STREAM_NOISE_LUX, tick));
         break;
-    default:
-        return -1;
     }
-    return 1;
+}
+
+/* Index of the fault active on sensor id at t_s, or SIM_MAX_EVENTS if none.
+ * Faults on one sensor never overlap (sim_event_check), so there is at most
+ * one. */
+static size_t active_fault(const struct sim *s, enum gh_sensor id, double t_s)
+{
+    for (size_t i = 0; i < s->n_ev; i++)
+        if (sim_event_is_fault(s->ev[i].type) && s->ev[i].target == id &&
+            sim_event_active(&s->ev[i], t_s))
+            return i;
+    return SIM_MAX_EVENTS;
+}
+
+/* The field spike and drift act on: soil %, climate temperature, light lux. */
+static double *main_channel(struct gh_msg *m)
+{
+    switch (m->sensor_id) {
+    case GH_SENSOR_SOIL: return &m->soil_pct;
+    case GH_SENSOR_CLIMATE: return &m->temp_c;
+    default: return &m->lux;
+    }
+}
+
+/* "No reading": FAULT status and every value NaN (allowed by the contract
+ * for FAULT records; fields not owned by the sensor are NaN anyway). */
+static void set_no_reading(struct gh_msg *m)
+{
+    m->status = GH_STATUS_FAULT;
+    m->soil_pct = m->temp_c = m->rh_pct = m->lux = NAN;
+}
+
+/* True soil at the start of stuck fault i, computed once and cached. It is
+ * the soil state after floor(start / step) steps from t = 0, so every
+ * process gets the same bits. If the real cache has not passed that time
+ * yet, just move it forward; otherwise replay on a scratch copy so the real
+ * cache (and its work) is kept. */
+static double stuck_soil_truth(struct sim *s, size_t i)
+{
+    if (!s->latch_ok[i]) {
+        double t0 = s->ev[i].start_s;
+        if ((uint64_t)floor(t0 / SIM_SOIL_STEP_S) >= s->soil_step) {
+            soil_advance_to(s, t0);
+            s->latch_soil[i] = s->soil_pct;
+        } else {
+            struct sim scratch = *s;
+            soil_reset(&scratch);
+            soil_advance_to(&scratch, t0);
+            s->latch_soil[i] = scratch.soil_pct;
+        }
+        s->latch_ok[i] = 1;
+    }
+    return s->latch_soil[i];
+}
+
+/* Stuck: every owned field is the clean reading of time start_s. */
+static void apply_stuck(struct sim *s, size_t i, struct gh_msg *out)
+{
+    double t0 = s->ev[i].start_s;
+    uint64_t tick0 = tick_of(t0);
+    if (out->sensor_id == GH_SENSOR_SOIL) {
+        out->soil_pct = soil_reading(s, stuck_soil_truth(s, i), tick0);
+        return;
+    }
+    struct gh_msg frozen; /* air sensors: a closed-form formula, no cache */
+    gh_msg_init(&frozen, out->sensor_id, GH_BACKEND_SIM);
+    clean_fields(s, out->sensor_id, t0, tick0, &frozen);
+    out->temp_c = frozen.temp_c;
+    out->rh_pct = frozen.rh_pct;
+    out->lux = frozen.lux;
+}
+
+int sim_measure(struct sim *s, enum gh_sensor id, double t_s, struct gh_msg *out)
+{
+    if (!s || !out || !valid_time(t_s) || (unsigned)id >= GH_SENSOR_COUNT)
+        return -1;
+
+    uint64_t tick = tick_of(t_s);
+    gh_msg_init(out, id, GH_BACKEND_SIM);
+    out->t_sample_ns = (uint64_t)llround(t_s * 1e9);
+    clean_fields(s, id, t_s, tick, out);
+
+    /* A fault changes only this reading, after the clamp, and is never
+     * clamped itself, so it is not hidden. When its window ends, no fault is
+     * found and the clean reading is returned: recovery needs no state. */
+    size_t i = active_fault(s, id, t_s);
+    if (i == SIM_MAX_EVENTS)
+        return 1;
+    const struct sim_event *f = &s->ev[i];
+    switch (f->type) {
+    case SIM_EV_UNPLUG:
+        set_no_reading(out);
+        return 1; /* the worker still sends it: "sensor has no value" */
+    case SIM_EV_MISSING:
+        if (sim_uniform(s->seed, STREAM_MISSING + (uint64_t)id, tick) < f->prob) {
+            set_no_reading(out); /* defined content, but must not be sent */
+            return 0;
+        }
+        return 1;
+    case SIM_EV_STUCK:
+        apply_stuck(s, i, out);
+        return 1;
+    case SIM_EV_SPIKE:
+        if (sim_uniform(s->seed, STREAM_SPIKE + (uint64_t)id, tick) < f->prob)
+            *main_channel(out) += f->mag;
+        return 1;
+    case SIM_EV_DRIFT:
+        *main_channel(out) += f->mag * (t_s - f->start_s) / 3600.0;
+        return 1;
+    default:
+        return 1;
+    }
 }

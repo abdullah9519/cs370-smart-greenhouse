@@ -106,8 +106,8 @@ enum sim_scenario {
  * environment. Two faults on the same sensor may not overlap in time, so at
  * most one fault per sensor is active at any moment (no priority rules).
  * Faults on different sensors, and faults during environment events, are
- * allowed. Status (B1.2b step 2): fault events are defined and validated;
- * sim_measure applies them from step 3 on.
+ * allowed. sim_measure applies them (see its comment for what each fault
+ * reports); when the window ends the reading is clean again.
  *
  * Events say WHAT happens, never what the analysis should decide. */
 
@@ -265,6 +265,12 @@ struct sim {
     double soil_pct;
     double water_left_pct;  /* water still to be absorbed (watering active) */
     uint64_t steps_done;    /* total steps ever computed (efficiency check) */
+    /* Stuck-soil cache: the TRUE soil at the start of fault event i, computed
+     * once when first needed (it is a pure function of the configuration, so
+     * any process computes the same value). Cleared when an environment event
+     * is added, because that can change past soil. */
+    double latch_soil[SIM_MAX_EVENTS];
+    unsigned char latch_ok[SIM_MAX_EVENTS];
 };
 
 #define SIM_EPARAM (-2) /* parameters or an event failed validation */
@@ -298,13 +304,34 @@ double sim_soil_rate_pct_h(const struct sim_params *p, double temp_c, double rh_
  * resets the soil cache and recomputes from t = 0 (correct, just slower). */
 int sim_truth_at(struct sim *s, double t_s, struct sim_env *out);
 
-/* One SIMULATED measurement of sensor id at t_s: true value + noise, packed
- * with gh_msg_init(out, id, GH_BACKEND_SIM). seq is left 0 and t_sample_ns
- * is set to simulated ns since t = 0; a sensor process overwrites both
- * (seq counter, CLOCK_REALTIME). Noise depends only on (seed, sensor, t_s
- * rounded to the millisecond), never on how often sim_measure is called.
- * Returns 1 if a record was produced, 0 if there is no reading (reserved for
- * the MISSING fault, B1.2b), -1 on bad arguments. */
+/* One SIMULATED measurement of sensor id at t_s, packed with
+ * gh_msg_init(out, id, GH_BACKEND_SIM). seq is left 0 and t_sample_ns is set
+ * to SIMULATED ns since t = 0 (not CLOCK_REALTIME); a sensor process
+ * overwrites both (seq counter, CLOCK_REALTIME).
+ *
+ * Clean reading: true value + noise, clamped to the sensor's range (soil and
+ * RH 0..100, lux >= 0), like a real sensor saturating. Noise and every random
+ * fault decision depend only on (seed, sensor, t_s rounded to the ms), never
+ * on how often or in what order sim_measure is called.
+ *
+ * If a fault on this sensor is active, it is applied AFTER the clamp and is
+ * never clamped, so injected faults are not hidden ("main channel" = soil_pct,
+ * temp_c for climate, lux):
+ *   unplug  -> returns 1, status FAULT, owned fields NaN (sensor says
+ *              "no reading"; the worker is alive and still sends it)
+ *   missing -> for a hit sample (chance prob): returns 0 = DO NOT SEND;
+ *              *out is still a valid FAULT record with NaN fields, never
+ *              uninitialized. Other samples: clean, returns 1.
+ *   stuck   -> returns 1, status OK, every owned field frozen at the clean
+ *              reading of time start_s (climate: T and RH)
+ *   spike   -> for a hit sample (chance prob): main channel + mag; may leave
+ *              the physical range (soil > 100, lux < 0); status OK
+ *   drift   -> main channel + mag * (t_s - start_s) / 3600; status OK
+ * Every record passes gh_msg_validate (all values stay finite). Faults never
+ * change the true environment (sim_truth_at).
+ *
+ * Returns 1 if a record should be sent, 0 if the sample is missing, -1 on
+ * bad arguments (*out untouched). */
 int sim_measure(struct sim *s, enum gh_sensor id, double t_s, struct gh_msg *out);
 
 #endif

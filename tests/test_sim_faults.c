@@ -356,6 +356,430 @@ static void test_environment_scenarios_have_no_faults(void)
     }
 }
 
+/* ==== step 3: how faults change readings ==== */
+
+/* Measure, CHECK that rc is 0 or 1, and never hand back uninitialized data. */
+static int meas(struct sim *s, enum gh_sensor id, double t, struct gh_msg *m)
+{
+    int rc = sim_measure(s, id, t, m);
+    CHECK(rc == 0 || rc == 1);
+    if (rc < 0)
+        gh_msg_init(m, id, GH_BACKEND_SIM);
+    return rc;
+}
+
+/* All fields bit-for-bit (NaN payloads included). */
+static int same_msg(const struct gh_msg *a, const struct gh_msg *b)
+{
+    return a->version == b->version && a->sensor_id == b->sensor_id &&
+           a->status == b->status && a->backend == b->backend && a->seq == b->seq &&
+           a->t_sample_ns == b->t_sample_ns && same_bits(a->soil_pct, b->soil_pct) &&
+           same_bits(a->temp_c, b->temp_c) && same_bits(a->rh_pct, b->rh_pct) &&
+           same_bits(a->lux, b->lux);
+}
+
+/* The channel spike/drift act on: soil %, climate temperature, light lux. */
+static double main_ch(const struct gh_msg *m)
+{
+    switch (m->sensor_id) {
+    case GH_SENSOR_SOIL: return m->soil_pct;
+    case GH_SENSOR_CLIMATE: return m->temp_c;
+    default: return m->lux;
+    }
+}
+
+static int owned_all_nan(const struct gh_msg *m)
+{
+    switch (m->sensor_id) {
+    case GH_SENSOR_SOIL: return isnan(m->soil_pct);
+    case GH_SENSOR_CLIMATE: return isnan(m->temp_c) && isnan(m->rh_pct);
+    default: return isnan(m->lux);
+    }
+}
+
+/* Shared-contract check: valid, labeled SIMULATED, and survives the wire. */
+static int contract_ok(const struct gh_msg *m)
+{
+    uint8_t buf[GH_MSG_WIRE_SIZE];
+    struct gh_msg back;
+    return gh_msg_validate(m) == 0 && m->backend == GH_BACKEND_SIM &&
+           gh_msg_encode(m, buf) == 0 && gh_msg_decode(buf, sizeof buf, &back) == 0 &&
+           same_msg(m, &back);
+}
+
+/* Each fault on each sensor: clean just before start, faulty at start and
+ * in the middle, clean again at end and after; other sensors and the truth
+ * untouched throughout. prob = 1 so the effect is certain. */
+static void test_each_fault_before_during_after(void)
+{
+    const double a = 10 * HOUR, b = 12 * HOUR;
+    const double times[] = {a - 0.001, a, a + 1800.0, 11 * HOUR, b - 0.001, b, 13 * HOUR};
+    for (size_t k = 0; k < N_FAULTS; k++) {
+        for (int id = 0; id < GH_SENSOR_COUNT; id++) {
+            enum sim_ev_type type = k_faults[k];
+            double mag = type == SIM_EV_SPIKE ? 7.5 : type == SIM_EV_DRIFT ? 2.0 : 0.0;
+            double prob = (type == SIM_EV_SPIKE || type == SIM_EV_MISSING) ? 1.0 : 0.0;
+            struct sim clean, faulty;
+            init_normal(&clean, 20);
+            init_normal(&faulty, 20);
+            struct sim_event e = fault(type, (enum gh_sensor)id, a, b, mag, prob);
+            CHECK_EQ_INT(sim_add_event(&faulty, &e), 0);
+            struct gh_msg at_start;
+            (void)meas(&clean, (enum gh_sensor)id, a, &at_start);
+
+            int ok = 1;
+            for (size_t ti = 0; ti < sizeof times / sizeof times[0]; ti++) {
+                double t = times[ti];
+                int in = t >= a && t < b;
+                struct gh_msg mc, mf;
+                int rc_c = meas(&clean, (enum gh_sensor)id, t, &mc);
+                int rc_f = meas(&faulty, (enum gh_sensor)id, t, &mf);
+                ok &= rc_c == 1 && contract_ok(&mf);
+                ok &= mf.t_sample_ns == mc.t_sample_ns;
+                if (!in) {
+                    ok &= rc_f == 1 && same_msg(&mf, &mc); /* before / recovered */
+                } else {
+                    switch (type) {
+                    case SIM_EV_UNPLUG:
+                        ok &= rc_f == 1 && mf.status == GH_STATUS_FAULT && owned_all_nan(&mf);
+                        break;
+                    case SIM_EV_MISSING:
+                        ok &= rc_f == 0 && mf.status == GH_STATUS_FAULT && owned_all_nan(&mf);
+                        break;
+                    case SIM_EV_STUCK: /* frozen at the clean reading of time a */
+                        ok &= rc_f == 1 && mf.status == GH_STATUS_OK &&
+                              same_bits(mf.soil_pct, at_start.soil_pct) &&
+                              same_bits(mf.temp_c, at_start.temp_c) &&
+                              same_bits(mf.rh_pct, at_start.rh_pct) &&
+                              same_bits(mf.lux, at_start.lux);
+                        break;
+                    case SIM_EV_SPIKE:
+                        ok &= rc_f == 1 && mf.status == GH_STATUS_OK &&
+                              same_bits(main_ch(&mf), main_ch(&mc) + mag);
+                        if (id == GH_SENSOR_CLIMATE) /* RH untouched */
+                            ok &= same_bits(mf.rh_pct, mc.rh_pct);
+                        break;
+                    case SIM_EV_DRIFT: {
+                        double want = mag * (t - a) / 3600.0;
+                        double got = main_ch(&mf) - main_ch(&mc);
+                        ok &= rc_f == 1 && mf.status == GH_STATUS_OK &&
+                              fabs(got - want) <= 1e-9 * (1.0 + fabs(main_ch(&mc)));
+                        if (id == GH_SENSOR_CLIMATE)
+                            ok &= same_bits(mf.rh_pct, mc.rh_pct);
+                        break;
+                    }
+                    default: ok = 0;
+                    }
+                }
+                /* The other sensors and the truth never change. */
+                for (int o = 0; o < GH_SENSOR_COUNT; o++) {
+                    if (o == id)
+                        continue;
+                    struct gh_msg oc, of;
+                    (void)meas(&clean, (enum gh_sensor)o, t, &oc);
+                    (void)meas(&faulty, (enum gh_sensor)o, t, &of);
+                    ok &= same_msg(&oc, &of);
+                }
+                struct sim_env ec = truth(&clean, t), ef = truth(&faulty, t);
+                ok &= same_bits(ec.temp_c, ef.temp_c) && same_bits(ec.rh_pct, ef.rh_pct) &&
+                      same_bits(ec.lux, ef.lux) && same_bits(ec.soil_pct, ef.soil_pct);
+            }
+            if (!ok)
+                fprintf(stderr, "  fault %s on sensor %d misbehaves\n", sim_event_name(type), id);
+            CHECK(ok);
+        }
+    }
+}
+
+static void test_fault_at_time_zero(void)
+{
+    struct sim s;
+    init_normal(&s, 21);
+    struct sim_event e = fault(SIM_EV_UNPLUG, GH_SENSOR_LIGHT, 0.0, 60.0, 0, 0);
+    CHECK_EQ_INT(sim_add_event(&s, &e), 0);
+    struct gh_msg m;
+    CHECK_EQ_INT(meas(&s, GH_SENSOR_LIGHT, 0.0, &m), 1);
+    CHECK(m.status == GH_STATUS_FAULT && isnan(m.lux));
+    CHECK_EQ_INT(meas(&s, GH_SENSOR_LIGHT, 60.0, &m), 1);
+    CHECK(m.status == GH_STATUS_OK && isfinite(m.lux));
+}
+
+static void test_drift_grows_linearly(void)
+{
+    struct sim clean, d;
+    init_normal(&clean, 22);
+    init_normal(&d, 22);
+    struct sim_event e = fault(SIM_EV_DRIFT, GH_SENSOR_SOIL, 30 * HOUR, 54 * HOUR, 1.0, 0);
+    CHECK_EQ_INT(sim_add_event(&d, &e), 0);
+    for (int h = 0; h <= 23; h++) {
+        double t = 30 * HOUR + h * HOUR;
+        struct gh_msg mc, md;
+        (void)meas(&clean, GH_SENSOR_SOIL, t, &mc);
+        (void)meas(&d, GH_SENSOR_SOIL, t, &md);
+        CHECK(fabs((md.soil_pct - mc.soil_pct) - (double)h) < 1e-9);
+    }
+    /* Negative drift and the climate (temperature) channel. */
+    struct sim c2, d2;
+    init_normal(&c2, 22);
+    init_normal(&d2, 22);
+    struct sim_event e2 = fault(SIM_EV_DRIFT, GH_SENSOR_CLIMATE, HOUR, 5 * HOUR, -0.5, 0);
+    CHECK_EQ_INT(sim_add_event(&d2, &e2), 0);
+    struct gh_msg mc, md;
+    (void)meas(&c2, GH_SENSOR_CLIMATE, 4 * HOUR, &mc);
+    (void)meas(&d2, GH_SENSOR_CLIMATE, 4 * HOUR, &md);
+    CHECK(fabs((md.temp_c - mc.temp_c) + 1.5) < 1e-9);
+}
+
+/* Spikes and drift are NOT clamped: they may leave the physical range and
+ * still pass the shared validator (the analysis judges plausibility). */
+static void test_faults_not_hidden_by_clamping(void)
+{
+    struct sim s;
+    init_normal(&s, 23);
+    struct sim_event big = fault(SIM_EV_SPIKE, GH_SENSOR_SOIL, HOUR, 2 * HOUR, 150.0, 1.0);
+    struct sim_event neg = fault(SIM_EV_SPIKE, GH_SENSOR_LIGHT, HOUR, 2 * HOUR, -30000.0, 1.0);
+    struct sim_event cold = fault(SIM_EV_SPIKE, GH_SENSOR_CLIMATE, HOUR, 2 * HOUR, -100.0, 1.0);
+    struct sim_event wet = fault(SIM_EV_DRIFT, GH_SENSOR_SOIL, 3 * HOUR, 300 * HOUR, 1.0, 0);
+    CHECK_EQ_INT(sim_add_event(&s, &big), 0);
+    CHECK_EQ_INT(sim_add_event(&s, &neg), 0);
+    CHECK_EQ_INT(sim_add_event(&s, &cold), 0);
+    CHECK_EQ_INT(sim_add_event(&s, &wet), 0);
+    struct gh_msg m;
+    (void)meas(&s, GH_SENSOR_SOIL, 1.5 * HOUR, &m);
+    CHECK(m.soil_pct > 100.0 && contract_ok(&m));
+    (void)meas(&s, GH_SENSOR_LIGHT, 1.5 * HOUR, &m);
+    CHECK(m.lux < 0.0 && contract_ok(&m));
+    (void)meas(&s, GH_SENSOR_CLIMATE, 1.5 * HOUR, &m);
+    CHECK(m.temp_c < -70.0 && contract_ok(&m));
+    (void)meas(&s, GH_SENSOR_SOIL, 250 * HOUR, &m); /* +247 % of drift */
+    CHECK(m.soil_pct > 200.0 && contract_ok(&m));
+}
+
+/* Missing and spike with prob < 1: the hit rate is right, the hits are the
+ * same on every run and at any stride, and a different seed moves them. */
+static void test_random_faults_reproducible(void)
+{
+    struct sim a, b, other;
+    init_normal(&a, 24);
+    init_normal(&b, 24);
+    init_normal(&other, 25);
+    struct sim_event miss = fault(SIM_EV_MISSING, GH_SENSOR_CLIMATE, 14 * HOUR, 16 * HOUR, 0, 0.3);
+    struct sim_event spk = fault(SIM_EV_SPIKE, GH_SENSOR_SOIL, 12 * HOUR, 14 * HOUR, 40.0, 0.05);
+    struct sim *all[] = {&a, &b, &other};
+    for (int i = 0; i < 3; i++) {
+        CHECK_EQ_INT(sim_add_event(all[i], &miss), 0);
+        CHECK_EQ_INT(sim_add_event(all[i], &spk), 0);
+    }
+    struct sim clean;
+    init_normal(&clean, 24);
+
+    int n = 0, missing = 0, differs = 0, same_run = 1;
+    for (double t = 14 * HOUR; t < 16 * HOUR; t += 1.0) {
+        struct gh_msg ma, mb, mo;
+        int ra = meas(&a, GH_SENSOR_CLIMATE, t, &ma);
+        int rb = meas(&b, GH_SENSOR_CLIMATE, t, &mb);
+        int ro = meas(&other, GH_SENSOR_CLIMATE, t, &mo);
+        n++;
+        missing += ra == 0;
+        same_run &= ra == rb && same_msg(&ma, &mb);
+        differs += ra != ro;
+    }
+    CHECK(same_run);
+    CHECK(missing * 100 >= n * 25 && missing * 100 <= n * 35); /* 30 % +/- 5 */
+    CHECK(differs > 100);                                      /* seed matters */
+
+    /* Spikes only inside their window, about 5 % of samples. */
+    int spikes = 0, samples = 0, outside = 0;
+    for (double t = 11 * HOUR; t < 15 * HOUR; t += 10.0) {
+        struct gh_msg ms, mc;
+        (void)meas(&a, GH_SENSOR_SOIL, t, &ms);
+        (void)meas(&clean, GH_SENSOR_SOIL, t, &mc);
+        int hit = !same_bits(ms.soil_pct, mc.soil_pct);
+        if (t >= 12 * HOUR && t < 14 * HOUR) {
+            samples++;
+            spikes += hit;
+            if (hit)
+                CHECK(same_bits(ms.soil_pct, mc.soil_pct + 40.0));
+        } else {
+            outside += hit;
+        }
+    }
+    CHECK_EQ_INT(outside, 0);
+    CHECK(spikes > 0 && spikes * 100 <= samples * 10); /* 0 < rate <= 10 % */
+
+    /* Any stride: 1 s vs 37 s agree at common times. */
+    struct sim fine, coarse;
+    init_normal(&fine, 24);
+    init_normal(&coarse, 24);
+    CHECK_EQ_INT(sim_add_event(&fine, &miss), 0);
+    CHECK_EQ_INT(sim_add_event(&coarse, &miss), 0);
+    CHECK_EQ_INT(sim_add_event(&fine, &spk), 0);
+    CHECK_EQ_INT(sim_add_event(&coarse, &spk), 0);
+    int agree = 1;
+    for (long t = 11 * 3600; t <= 17 * 3600; t++) {
+        for (int id = 0; id < GH_SENSOR_COUNT; id++) {
+            struct gh_msg mf, mc;
+            int rf = meas(&fine, (enum gh_sensor)id, (double)t, &mf);
+            if (t % 37 == 0) {
+                int rc = meas(&coarse, (enum gh_sensor)id, (double)t, &mc);
+                agree &= rf == rc && same_msg(&mf, &mc);
+            }
+        }
+    }
+    CHECK(agree);
+}
+
+/* Stuck: frozen while the truth keeps moving (here: during a heat wave). */
+static void test_stuck_during_heat(void)
+{
+    struct sim s;
+    CHECK_EQ_INT(sim_init(&s, "heat", 26, NULL), 0);
+    struct sim_event e = fault(SIM_EV_STUCK, GH_SENSOR_CLIMATE, 32 * HOUR, 40 * HOUR, 0, 0);
+    CHECK_EQ_INT(sim_add_event(&s, &e), 0);
+    struct gh_msg m0, m1;
+    (void)meas(&s, GH_SENSOR_CLIMATE, 32 * HOUR, &m0);
+    (void)meas(&s, GH_SENSOR_CLIMATE, 38 * HOUR, &m1);
+    CHECK(same_bits(m0.temp_c, m1.temp_c) && same_bits(m0.rh_pct, m1.rh_pct));
+    CHECK(truth(&s, 38 * HOUR).temp_c > truth(&s, 32 * HOUR).temp_c + 8.0); /* air heated */
+    struct gh_msg after;
+    (void)meas(&s, GH_SENSOR_CLIMATE, 40 * HOUR, &after);
+    CHECK(after.temp_c > m0.temp_c + 5.0); /* the hot air shows again */
+}
+
+/* Restart in the middle of a stuck fault, and after recovery: a fresh
+ * simulator gives exactly the same readings as the long-running one. */
+static void test_restart_mid_fault_and_after(void)
+{
+    struct sim_event faults[] = {
+        fault(SIM_EV_STUCK, GH_SENSOR_SOIL, 20 * HOUR, 26 * HOUR, 0, 0),
+        fault(SIM_EV_STUCK, GH_SENSOR_CLIMATE, 21 * HOUR, 25 * HOUR, 0, 0),
+        fault(SIM_EV_DRIFT, GH_SENSOR_LIGHT, 19 * HOUR, 27 * HOUR, 300.0, 0),
+    };
+    struct sim running;
+    CHECK_EQ_INT(sim_init(&running, "overwater", 27, NULL), 0);
+    for (size_t i = 0; i < 3; i++)
+        CHECK_EQ_INT(sim_add_event(&running, &faults[i]), 0);
+    for (double t = 0.0; t <= 23 * HOUR; t += 10.0) /* runs through the fault start */
+        for (int id = 0; id < GH_SENSOR_COUNT; id++) {
+            struct gh_msg m;
+            (void)meas(&running, (enum gh_sensor)id, t, &m);
+        }
+    double restart_at[] = {23 * HOUR, 30 * HOUR}; /* mid-fault, after recovery */
+    for (size_t r = 0; r < 2; r++) {
+        struct sim fresh;
+        CHECK_EQ_INT(sim_init(&fresh, "overwater", 27, NULL), 0);
+        for (size_t i = 0; i < 3; i++)
+            CHECK_EQ_INT(sim_add_event(&fresh, &faults[i]), 0);
+        int same = 1;
+        for (double t = restart_at[r]; t <= restart_at[r] + 4 * HOUR; t += 30.0)
+            for (int id = 0; id < GH_SENSOR_COUNT; id++) {
+                struct gh_msg ma, mb;
+                int ra = meas(&running, (enum gh_sensor)id, t, &ma);
+                int rb = meas(&fresh, (enum gh_sensor)id, t, &mb);
+                same &= ra == rb && same_msg(&ma, &mb);
+            }
+        if (!same)
+            fprintf(stderr, "  restart at %.0f h differs\n", restart_at[r] / HOUR);
+        CHECK(same);
+    }
+}
+
+/* Stuck soil added AFTER the soil cache passed its start: the frozen value
+ * is computed on a scratch copy, so the real cache is not thrown away, and
+ * the value equals a simulator that had the fault from the start. */
+static void test_stuck_soil_added_late(void)
+{
+    struct sim late, early;
+    init_normal(&late, 28);
+    init_normal(&early, 28);
+    struct sim_event e = fault(SIM_EV_STUCK, GH_SENSOR_SOIL, 20 * HOUR, 28 * HOUR, 0, 0);
+    CHECK_EQ_INT(sim_add_event(&early, &e), 0);
+    (void)truth(&late, 25 * HOUR);
+    uint64_t before = late.steps_done;
+    CHECK(before == 9000);
+    CHECK_EQ_INT(sim_add_event(&late, &e), 0);
+    struct gh_msg ml, me;
+    (void)meas(&late, GH_SENSOR_SOIL, 26 * HOUR, &ml);
+    (void)meas(&early, GH_SENSOR_SOIL, 26 * HOUR, &me);
+    CHECK(same_msg(&ml, &me));
+    CHECK(late.steps_done == before + 360); /* only 25 h -> 26 h on the real cache */
+    CHECK(late.soil_step == 9360);
+}
+
+/* Adding an environment event that changes the soil BEFORE a stuck fault
+ * starts must change the frozen value (the cached one is stale). */
+static void test_stuck_soil_cache_cleared_by_env_event(void)
+{
+    struct sim s, ref;
+    init_normal(&s, 29);
+    init_normal(&ref, 29);
+    struct sim_event stuck = fault(SIM_EV_STUCK, GH_SENSOR_SOIL, 20 * HOUR, 26 * HOUR, 0, 0);
+    struct sim_event water = {SIM_EV_WATER, SIM_TARGET_NONE, 10 * HOUR, 10 * HOUR + 300.0, 20.0, 0.0};
+    CHECK_EQ_INT(sim_add_event(&s, &stuck), 0);
+    struct gh_msg old_val;
+    (void)meas(&s, GH_SENSOR_SOIL, 22 * HOUR, &old_val); /* frozen value now cached */
+    CHECK_EQ_INT(sim_add_event(&s, &water), 0);           /* wetter soil at 20 h */
+    CHECK_EQ_INT(sim_add_event(&ref, &stuck), 0);
+    CHECK_EQ_INT(sim_add_event(&ref, &water), 0);
+    struct gh_msg ms, mr;
+    (void)meas(&s, GH_SENSOR_SOIL, 22 * HOUR, &ms);
+    (void)meas(&ref, GH_SENSOR_SOIL, 22 * HOUR, &mr);
+    CHECK(same_msg(&ms, &mr));
+    CHECK(ms.soil_pct > old_val.soil_pct + 5.0); /* really recomputed */
+}
+
+static void test_backward_query_with_faults(void)
+{
+    struct sim_event faults[] = {
+        fault(SIM_EV_STUCK, GH_SENSOR_SOIL, 5 * HOUR, 9 * HOUR, 0, 0),
+        fault(SIM_EV_SPIKE, GH_SENSOR_CLIMATE, 6 * HOUR, 8 * HOUR, 3.0, 0.5),
+        fault(SIM_EV_MISSING, GH_SENSOR_LIGHT, 6 * HOUR, 8 * HOUR, 0, 0.5),
+    };
+    struct sim s, fresh;
+    init_normal(&s, 30);
+    init_normal(&fresh, 30);
+    for (size_t i = 0; i < 3; i++) {
+        CHECK_EQ_INT(sim_add_event(&s, &faults[i]), 0);
+        CHECK_EQ_INT(sim_add_event(&fresh, &faults[i]), 0);
+    }
+    (void)truth(&s, 30 * HOUR);
+    int same = 1;
+    for (double t = 7 * HOUR; t >= 4 * HOUR; t -= 600.0) /* walk backwards */
+        for (int id = 0; id < GH_SENSOR_COUNT; id++) {
+            struct gh_msg a, b;
+            int ra = meas(&s, (enum gh_sensor)id, t, &a);
+            int rb = meas(&fresh, (enum gh_sensor)id, t, &b);
+            same &= ra == rb && same_msg(&a, &b);
+        }
+    CHECK(same);
+}
+
+/* Every record produced under every fault type passes the shared validator
+ * and survives encode/decode bit for bit, including the "missing" record. */
+static void test_all_fault_records_meet_contract(void)
+{
+    struct sim s;
+    init_normal(&s, 31);
+    for (int i = 0; i < 15; i++) {
+        struct sim_event e = valid_fault(k_faults[i % N_FAULTS], (enum gh_sensor)(i / N_FAULTS),
+                                         (i % N_FAULTS) * 2 * HOUR, (i % N_FAULTS) * 2 * HOUR + HOUR);
+        if (e.type == SIM_EV_SPIKE || e.type == SIM_EV_MISSING)
+            e.prob = 0.5;
+        CHECK_EQ_INT(sim_add_event(&s, &e), 0);
+    }
+    int all_ok = 1, sent = 0, skipped = 0;
+    for (double t = 0.0; t < 10 * HOUR; t += 7.0)
+        for (int id = 0; id < GH_SENSOR_COUNT; id++) {
+            struct gh_msg m;
+            int rc = meas(&s, (enum gh_sensor)id, t, &m);
+            all_ok &= contract_ok(&m);
+            sent += rc == 1;
+            skipped += rc == 0;
+        }
+    CHECK(all_ok);
+    CHECK(sent > 0 && skipped > 0);
+}
+
 int main(void)
 {
     printf("test_sim_faults\n");
@@ -369,5 +793,16 @@ int main(void)
     RUN(test_past_fault_keeps_soil_cache);
     RUN(test_same_events_same_order_identical);
     RUN(test_environment_scenarios_have_no_faults);
+    RUN(test_each_fault_before_during_after);
+    RUN(test_fault_at_time_zero);
+    RUN(test_drift_grows_linearly);
+    RUN(test_faults_not_hidden_by_clamping);
+    RUN(test_random_faults_reproducible);
+    RUN(test_stuck_during_heat);
+    RUN(test_restart_mid_fault_and_after);
+    RUN(test_stuck_soil_added_late);
+    RUN(test_stuck_soil_cache_cleared_by_env_event);
+    RUN(test_backward_query_with_faults);
+    RUN(test_all_fault_records_meet_contract);
     return TEST_REPORT();
 }
