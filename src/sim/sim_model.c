@@ -1,0 +1,207 @@
+/* sim_model.c - the true greenhouse environment and SIMULATED measurements.
+ *
+ * Air (temperature, humidity, light) is a closed-form function of t.
+ * Soil moisture is integrated with a fixed step and cached: see sim.h for why
+ * this stays deterministic across restarts and sampling rates. */
+#include "sim.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "vpd.h"
+
+#define SIM_PI 3.14159265358979323846
+#define VPD_REF_KPA 1.0   /* drying-rate reference: "normal" demand */
+#define SOIL_REF_PCT 50.0 /* drying rate is quoted at 50% moisture  */
+
+/* Random streams: one per independent random quantity. */
+enum {
+    STREAM_CLOUD = 1,
+    STREAM_WEATHER = 2,
+    STREAM_NOISE_SOIL = 10,
+    STREAM_NOISE_TEMP = 11,
+    STREAM_NOISE_RH = 12,
+    STREAM_NOISE_LUX = 13,
+};
+
+static double clamp(double v, double lo, double hi)
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+static int valid_time(double t_s)
+{
+    return isfinite(t_s) && t_s >= 0.0 && t_s <= SIM_MAX_T_S;
+}
+
+static double hour_of_day(const struct sim_params *p, double t_s)
+{
+    double h = fmod(p->start_hour + t_s / 3600.0, 24.0);
+    return h < 0.0 ? h + 24.0 : h;
+}
+
+/* True air conditions at t_s. Pure function of (seed, params, t_s). */
+static void air_at(const struct sim *s, double t_s, double *temp_c, double *rh_pct, double *lux)
+{
+    const struct sim_params *p = &s->p;
+    double h = hour_of_day(p, t_s);
+    double hours = t_s / 3600.0;
+
+    /* Light: half a sine wave from 06:00 to 18:00, scaled by clouds that
+     * drift smoothly from hour to hour (cloud factor in cloud_min..1). */
+    double sun = (h > 6.0 && h < 18.0) ? sin(SIM_PI * (h - 6.0) / 12.0) : 0.0;
+    double cloud01 = 0.5 * (sim_value_noise(s->seed, STREAM_CLOUD, hours) + 1.0);
+    double cloud = p->cloud_min + (1.0 - p->cloud_min) * cloud01;
+    *lux = p->lux_max * sun * cloud;
+
+    /* Temperature: daily cosine peaking at 15:00, plus slow weather that
+     * changes over ~6 h. Stays within t_base +/- (t_amp + t_weather). */
+    *temp_c = p->t_base_c + p->t_amp_c * cos(2.0 * SIM_PI * (h - 15.0) / 24.0) +
+              p->t_weather_c * sim_value_noise(s->seed, STREAM_WEATHER, hours / 6.0);
+
+    /* Humidity: the air holds a fixed amount of water vapor (vapor pressure
+     * e_a). Warmer air can hold more, so the same vapor gives lower RH:
+     *   RH = 100 * e_a / es(T). */
+    double e_a = p->rh_base_pct / 100.0 * gh_es_kpa(p->t_base_c);
+    *rh_pct = clamp(100.0 * e_a / gh_es_kpa(*temp_c), 5.0, 100.0);
+}
+
+double sim_soil_rate_pct_h(const struct sim_params *p, double temp_c, double rh_pct,
+                           double lux, double soil_pct)
+{
+    if (!p || !(soil_pct > 0.0))
+        return 0.0;
+    double vpd = gh_vpd_kpa(temp_c, rh_pct);
+    if (!isfinite(vpd))
+        vpd = 0.0;
+    double light = p->lux_max > 0.0 ? clamp(lux / p->lux_max, 0.0, 1.0) : 0.0;
+    /* rate = k0 * (air demand) * (sun demand) * (how much water is left) */
+    return p->soil_k0_pct_h * (0.3 + 0.7 * vpd / VPD_REF_KPA) * (0.5 + 0.5 * light) *
+           (soil_pct / SOIL_REF_PCT);
+}
+
+static void soil_reset(struct sim *s)
+{
+    s->soil_step = 0;
+    s->soil_pct = s->p.soil_start_pct;
+    s->water_left_pct = 0.0;
+}
+
+/* Advance the soil state by one fixed step: from step k to k + 1. Step k
+ * uses the air at time k * SIM_SOIL_STEP_S (computed from k, never from an
+ * accumulated sum), so every simulator replays exactly the same steps. */
+static void soil_step_once(struct sim *s)
+{
+    const struct sim_params *p = &s->p;
+    double t = (double)s->soil_step * SIM_SOIL_STEP_S;
+    double temp_c, rh_pct, lux;
+    air_at(s, t, &temp_c, &rh_pct, &lux);
+
+    double m = s->soil_pct -
+               sim_soil_rate_pct_h(p, temp_c, rh_pct, lux, s->soil_pct) * SIM_SOIL_STEP_S / 3600.0;
+
+    /* The owner notices dry soil and pours water; it soaks in over
+     * water_duration_s rather than appearing instantly. */
+    if (p->watering && s->water_left_pct <= 0.0 && m < p->water_trigger_pct)
+        s->water_left_pct = p->water_amount_pct;
+    if (s->water_left_pct > 0.0) {
+        double per_step = p->water_duration_s > SIM_SOIL_STEP_S
+                              ? p->water_amount_pct * SIM_SOIL_STEP_S / p->water_duration_s
+                              : p->water_amount_pct;
+        double add = s->water_left_pct < per_step ? s->water_left_pct : per_step;
+        m += add;
+        s->water_left_pct -= add;
+        if (s->water_left_pct < 1e-9) /* drop rounding dust */
+            s->water_left_pct = 0.0;
+    }
+
+    s->soil_pct = clamp(m, 0.0, 100.0);
+    s->soil_step++;
+    s->steps_done++;
+}
+
+/* Bring the cached soil state to the step that contains t_s. Forward moves
+ * compute only the missing steps; a backward move restarts from t = 0. */
+static void soil_advance_to(struct sim *s, double t_s)
+{
+    uint64_t target = (uint64_t)floor(t_s / SIM_SOIL_STEP_S);
+    if (target < s->soil_step)
+        soil_reset(s);
+    while (s->soil_step < target)
+        soil_step_once(s);
+}
+
+int sim_init(struct sim *s, const char *scenario, uint64_t seed, const struct sim_params *p)
+{
+    if (!s || !scenario)
+        return -1;
+    enum sim_scenario id;
+    if (sim_scenario_lookup(scenario, &id) != 0)
+        return -1;
+    /* Caller's parameters are used exactly as given (never overwritten), so
+     * they are validated as given, before anything else happens. */
+    struct sim_params params;
+    if (p)
+        params = *p;
+    else if (sim_params_for_scenario(id, &params) != 0)
+        return -1;
+    if (sim_params_check_scenario(id, &params) != NULL)
+        return SIM_EPARAM;
+
+    memset(s, 0, sizeof *s);
+    s->p = params;
+    s->scenario = id;
+    s->seed = seed;
+    soil_reset(s);
+    s->steps_done = 0;
+    return 0;
+}
+
+int sim_truth_at(struct sim *s, double t_s, struct sim_env *out)
+{
+    if (!s || !out || !valid_time(t_s))
+        return -1;
+    air_at(s, t_s, &out->temp_c, &out->rh_pct, &out->lux);
+    soil_advance_to(s, t_s);
+    out->t_s = t_s;
+    out->soil_pct = s->soil_pct;
+    out->vpd_kpa = gh_vpd_kpa(out->temp_c, out->rh_pct);
+    return 0;
+}
+
+int sim_measure(struct sim *s, enum gh_sensor id, double t_s, struct gh_msg *out)
+{
+    if (!s || !out || !valid_time(t_s) || (unsigned)id >= GH_SENSOR_COUNT)
+        return -1;
+
+    /* Noise is keyed by the sample time in ms, not by a call counter, so the
+     * same simulated time always gets the same noise. */
+    uint64_t tick = (uint64_t)llround(t_s * 1000.0);
+    gh_msg_init(out, id, GH_BACKEND_SIM);
+    out->t_sample_ns = (uint64_t)llround(t_s * 1e9);
+
+    const struct sim_params *p = &s->p;
+    double temp_c, rh_pct, lux;
+    switch (id) {
+    case GH_SENSOR_SOIL:
+        soil_advance_to(s, t_s);
+        out->soil_pct = clamp(s->soil_pct + p->noise_soil_pct *
+                                                sim_gauss(s->seed, STREAM_NOISE_SOIL, tick),
+                              0.0, 100.0);
+        break;
+    case GH_SENSOR_CLIMATE:
+        air_at(s, t_s, &temp_c, &rh_pct, &lux);
+        out->temp_c = temp_c + p->noise_temp_c * sim_gauss(s->seed, STREAM_NOISE_TEMP, tick);
+        out->rh_pct = clamp(rh_pct + p->noise_rh_pct * sim_gauss(s->seed, STREAM_NOISE_RH, tick),
+                            0.0, 100.0);
+        break;
+    case GH_SENSOR_LIGHT:
+        air_at(s, t_s, &temp_c, &rh_pct, &lux);
+        out->lux = fmax(0.0, lux + (p->noise_lux_frac * lux + p->noise_lux_abs) *
+                                       sim_gauss(s->seed, STREAM_NOISE_LUX, tick));
+        break;
+    default:
+        return -1;
+    }
+    return 1;
+}
