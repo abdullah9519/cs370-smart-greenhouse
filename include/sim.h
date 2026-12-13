@@ -135,14 +135,17 @@ const char *sim_event_name(enum sim_ev_type t);
 /* 1 if t_s is inside [start_s, end_s), else 0. */
 int sim_event_active(const struct sim_event *e, double t_s);
 
-/* Strength 0..1 of an environment event at t_s (0 outside the window). */
+/* Strength 0..1 of an event at t_s: 0 outside the window; inside, the 30 min
+ * ramp for heat/lowlight/clearsky/dryair, and exactly 1 for WATER (which is
+ * not ramped: its water is spread evenly over the whole window). */
 double sim_event_ramp(const struct sim_event *e, double t_s);
 
 /* Would e be accepted by sim_add_event(s, e)? NULL if yes, else a reason.
  * Checks: known type; target == SIM_TARGET_NONE; finite times with
  * 0 <= start < end <= SIM_MAX_T_S; prob == 0; mag in the type's range;
- * free capacity; and heat headroom: t_base + t_amp + t_weather + all heat
- * magnitudes must stay <= 50 C (the range where VPD is computed). */
+ * free capacity; and heat headroom: t_base + t_amp + t_weather + the largest
+ * total heat ACTIVE AT THE SAME TIME must stay <= 50 C (the range where VPD
+ * is computed). Separate heat waves on different days do not add up. */
 const char *sim_event_check(const struct sim *s, const struct sim_event *e);
 
 /* Read-only view of the events in effect (for B1.3 ground truth). */

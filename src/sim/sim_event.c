@@ -27,10 +27,19 @@ int sim_event_active(const struct sim_event *e, double t_s)
     return e && t_s >= e->start_s && t_s < e->end_s;
 }
 
+/* Only these change the air gradually; everything else is on/off. */
+static int is_ramped(enum sim_ev_type t)
+{
+    return t == SIM_EV_HEAT || t == SIM_EV_LOWLIGHT || t == SIM_EV_CLEARSKY ||
+           t == SIM_EV_DRYAIR;
+}
+
 double sim_event_ramp(const struct sim_event *e, double t_s)
 {
     if (!sim_event_active(e, t_s))
         return 0.0;
+    if (!is_ramped(e->type))
+        return 1.0; /* e.g. WATER: full strength for the whole window */
     /* Ramp length: 30 min, or half the window if the event is shorter, so
      * every event reaches full strength in its middle. */
     double r = SIM_EV_RAMP_S;
@@ -46,6 +55,30 @@ double sim_event_ramp(const struct sim_event *e, double t_s)
 static int in_range(double v, double lo, double hi)
 {
     return isfinite(v) && v >= lo && v <= hi;
+}
+
+/* Total heat magnitude active at t: the simulator's heat events plus e. */
+static double heat_active_at(const struct sim *s, const struct sim_event *e, double t)
+{
+    double sum = sim_event_active(e, t) ? e->mag : 0.0;
+    for (size_t i = 0; i < s->n_ev; i++)
+        if (s->ev[i].type == SIM_EV_HEAT && sim_event_active(&s->ev[i], t))
+            sum += s->ev[i].mag;
+    return sum;
+}
+
+/* Largest total heat active at one time, if e (a heat event) were added.
+ * At most 17 x 17 comparisons. */
+static double peak_heat(const struct sim *s, const struct sim_event *e)
+{
+    double peak = heat_active_at(s, e, e->start_s);
+    for (size_t i = 0; i < s->n_ev; i++) {
+        if (s->ev[i].type != SIM_EV_HEAT)
+            continue;
+        double h = heat_active_at(s, e, s->ev[i].start_s);
+        peak = h > peak ? h : peak;
+    }
+    return peak;
 }
 
 const char *sim_event_check(const struct sim *s, const struct sim_event *e)
@@ -91,16 +124,15 @@ const char *sim_event_check(const struct sim *s, const struct sim_event *e)
     if (s->n_ev >= SIM_MAX_EVENTS)
         return "event table full (SIM_MAX_EVENTS)";
 
-    /* Heat headroom: even if every heat event overlapped, the air must stay
-     * <= 50 C. Simple and safe: sum all heat magnitudes. */
-    if (e->type == SIM_EV_HEAT) {
-        double heat = e->mag;
-        for (size_t i = 0; i < s->n_ev; i++)
-            if (s->ev[i].type == SIM_EV_HEAT)
-                heat += s->ev[i].mag;
-        if (s->p.t_base_c + s->p.t_amp_c + s->p.t_weather_c + heat > T_AIR_MAX_C)
-            return "heat events would push air above 50 C (t_base + t_amp + t_weather + heat)";
-    }
+    /* Heat headroom: the air must stay <= 50 C at the moment when the most
+     * heat is active at once. Each heat event is a block [start, end), so the
+     * total only goes UP at some event's start; checking the total at every
+     * heat start (including the new event's) finds the peak. Full magnitudes
+     * are used (ignoring the ramps), which is the safe side. */
+    if (e->type == SIM_EV_HEAT &&
+        s->p.t_base_c + s->p.t_amp_c + s->p.t_weather_c + peak_heat(s, e) > T_AIR_MAX_C)
+        return "heat events active at the same time would push air above 50 C "
+               "(t_base + t_amp + t_weather + heat)";
     return NULL;
 }
 

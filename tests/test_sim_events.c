@@ -194,8 +194,14 @@ static void test_heat_headroom(void)
     init_scn(&s, SIM_SCN_NORMAL, 1, -1.0);
     struct sim_event h20 = env_event(SIM_EV_HEAT, HOUR, 2 * HOUR, 20.0);
     CHECK_EQ_INT(sim_add_event(&s, &h20), 0);                 /* 47.5 */
-    struct sim_event h5 = env_event(SIM_EV_HEAT, 5 * HOUR, 6 * HOUR, 5.0);
-    expect_rejected(&s, h5, "heat headroom 52.5");            /* even if not overlapping */
+    /* Review m1: only heat that is active AT THE SAME TIME adds up.
+     * (B1.2a rejected this non-overlapping wave; that was too strict.) */
+    struct sim_event h5_later = env_event(SIM_EV_HEAT, 5 * HOUR, 6 * HOUR, 5.0);
+    CHECK_EQ_INT(sim_add_event(&s, &h5_later), 0);            /* peak stays 47.5 */
+    struct sim_event h5_overlap = env_event(SIM_EV_HEAT, 1.5 * HOUR, 3 * HOUR, 5.0);
+    expect_rejected(&s, h5_overlap, "overlapping heat 52.5"); /* 20 + 5 at 1.5 h */
+    struct sim_event h5_inside_later = env_event(SIM_EV_HEAT, 5.5 * HOUR, 7 * HOUR, 20.0);
+    expect_rejected(&s, h5_inside_later, "overlap with the later wave: 5 + 20");
 
     /* A custom configuration too hot for the built-in heat wave. */
     struct sim_params p;
@@ -207,6 +213,155 @@ static void test_heat_headroom(void)
     struct snap before = take_snap(&t);
     CHECK_EQ_INT(sim_init(&t, "heat", 1, &p), SIM_EPARAM); /* + 10 = 55.5 */
     CHECK(unchanged(&t, &before));
+}
+
+/* Review m1: separate heat waves on different days are fine; adjacent
+ * half-open windows [a, b) and [b, c) are never active together. */
+static void test_heat_peak_overlap_only(void)
+{
+    struct sim s;
+    init_scn(&s, SIM_SCN_NORMAL, 1, -1.0);
+    struct sim_event day1 = env_event(SIM_EV_HEAT, 10 * HOUR, 18 * HOUR, 20.0);
+    struct sim_event day2 = env_event(SIM_EV_HEAT, 34 * HOUR, 42 * HOUR, 20.0);
+    struct sim_event day3 = env_event(SIM_EV_HEAT, 58 * HOUR, 66 * HOUR, 20.0);
+    CHECK_EQ_INT(sim_add_event(&s, &day1), 0);
+    CHECK_EQ_INT(sim_add_event(&s, &day2), 0);
+    CHECK_EQ_INT(sim_add_event(&s, &day3), 0); /* sum 60, but peak 20 */
+
+    struct sim_event adj = env_event(SIM_EV_HEAT, 18 * HOUR, 20 * HOUR, 20.0);
+    CHECK_EQ_INT(sim_add_event(&s, &adj), 0);  /* starts exactly where day1 ends */
+    struct sim_event adj_before = env_event(SIM_EV_HEAT, 8 * HOUR, 10 * HOUR, 20.0);
+    CHECK_EQ_INT(sim_add_event(&s, &adj_before), 0); /* ends exactly where day1 starts */
+
+    /* A wave that overlaps two others at different times: the peak is only
+     * over one of them at a time (20 + 2), so it is allowed... */
+    struct sim_event bridge = env_event(SIM_EV_HEAT, 17 * HOUR, 19 * HOUR, 2.0);
+    CHECK_EQ_INT(sim_add_event(&s, &bridge), 0); /* 20 + 2 = 22 at most */
+    /* ...but a 1 s overlap of two 20 C waves is not (47.5 + 20). */
+    struct sim_event touch = env_event(SIM_EV_HEAT, 42 * HOUR - 1.0, 44 * HOUR, 20.0);
+    expect_rejected(&s, touch, "1 s overlap with day2");
+    /* A wave that starts BEFORE day2 and covers it: at its own start only
+     * 20 C is active; the peak (40 C) is at day2's start, 34 h. */
+    struct sim_event cover = env_event(SIM_EV_HEAT, 32 * HOUR, 44 * HOUR, 20.0);
+    expect_rejected(&s, cover, "wave covering day2");
+
+    /* The air temperature never exceeds 50 C anywhere. */
+    double hottest = -1e9;
+    for (double t = 0.0; t <= 72 * HOUR; t += 300.0) {
+        double tc = truth(&s, t).temp_c;
+        hottest = tc > hottest ? tc : hottest;
+    }
+    CHECK(hottest <= 50.0);
+    CHECK(hottest > 40.0); /* the waves really happened */
+}
+
+/* Review m5c: how overlapping environment events combine. */
+static void test_overlap_combination_rules(void)
+{
+    double t = 36 * HOUR; /* noon on day 2; every window below is at full ramp */
+    struct sim base, two_low, two_dry, one_dry, clear_mix, clear_one;
+    init_scn(&base, SIM_SCN_NORMAL, 12, -1.0);
+    init_scn(&two_low, SIM_SCN_NORMAL, 12, -1.0);
+    init_scn(&two_dry, SIM_SCN_NORMAL, 12, -1.0);
+    init_scn(&one_dry, SIM_SCN_NORMAL, 12, -1.0);
+    init_scn(&clear_mix, SIM_SCN_NORMAL, 12, -1.0);
+    init_scn(&clear_one, SIM_SCN_NORMAL, 12, -1.0);
+
+    /* Light factors multiply: 0.5 * 0.5 = 0.25. */
+    struct sim_event low = env_event(SIM_EV_LOWLIGHT, 30 * HOUR, 40 * HOUR, 0.5);
+    CHECK_EQ_INT(sim_add_event(&two_low, &low), 0);
+    CHECK_EQ_INT(sim_add_event(&two_low, &low), 0);
+    double lb = truth(&base, t).lux, ll = truth(&two_low, t).lux;
+    CHECK(lb > 1000.0);
+    CHECK(fabs(ll - 0.25 * lb) <= 1e-12 * lb);
+
+    /* Vapor factors multiply: 0.8 * 0.8 = 0.64. */
+    struct sim_event dry8 = env_event(SIM_EV_DRYAIR, 30 * HOUR, 40 * HOUR, 0.8);
+    struct sim_event dry64 = env_event(SIM_EV_DRYAIR, 30 * HOUR, 40 * HOUR, 0.64);
+    CHECK_EQ_INT(sim_add_event(&two_dry, &dry8), 0);
+    CHECK_EQ_INT(sim_add_event(&two_dry, &dry8), 0);
+    CHECK_EQ_INT(sim_add_event(&one_dry, &dry64), 0);
+    double r2 = truth(&two_dry, t).rh_pct, r1 = truth(&one_dry, t).rh_pct;
+    CHECK(r2 < truth(&base, t).rh_pct);
+    CHECK(fabs(r2 - r1) <= 1e-12 * r1);
+
+    /* Clear sky takes the strongest: a half-ramped clear sky adds nothing
+     * on top of a fully ramped one. At t the short window [t - 900 s,
+     * t + 3 h) is at ramp 0.5, the long one at ramp 1. */
+    struct sim_event clear_full = env_event(SIM_EV_CLEARSKY, 30 * HOUR, 40 * HOUR, 0.0);
+    struct sim_event clear_half = env_event(SIM_EV_CLEARSKY, t - 900.0, t + 3 * HOUR, 0.0);
+    CHECK(sim_event_ramp(&clear_half, t) == 0.5);
+    CHECK_EQ_INT(sim_add_event(&clear_mix, &clear_half), 0);
+    CHECK_EQ_INT(sim_add_event(&clear_mix, &clear_full), 0);
+    CHECK_EQ_INT(sim_add_event(&clear_one, &clear_full), 0);
+    CHECK(same_bits(truth(&clear_mix, t).lux, truth(&clear_one, t).lux));
+
+    /* Water adds up: two 10 % events act like one 20 % event (compare with
+     * that, because wetter soil also dries a little faster, so "start + 20"
+     * would be the wrong physics). And the soil saturates at exactly 100 %. */
+    struct sim w0, w2, w20, wbig;
+    init_scn(&w0, SIM_SCN_NORMAL, 12, 50.0);
+    init_scn(&w2, SIM_SCN_NORMAL, 12, 50.0);
+    init_scn(&w20, SIM_SCN_NORMAL, 12, 50.0);
+    init_scn(&wbig, SIM_SCN_NORMAL, 12, 50.0);
+    struct sim_event w10 = env_event(SIM_EV_WATER, 100.0, 400.0, 10.0);
+    struct sim_event w20e = env_event(SIM_EV_WATER, 100.0, 400.0, 20.0);
+    struct sim_event w40 = env_event(SIM_EV_WATER, 100.0, 400.0, 40.0);
+    CHECK_EQ_INT(sim_add_event(&w2, &w10), 0);
+    CHECK_EQ_INT(sim_add_event(&w2, &w10), 0);
+    CHECK_EQ_INT(sim_add_event(&w20, &w20e), 0);
+    CHECK_EQ_INT(sim_add_event(&wbig, &w40), 0);
+    CHECK_EQ_INT(sim_add_event(&wbig, &w40), 0);
+    double s0 = truth(&w0, 400.0).soil_pct, s2 = truth(&w2, 400.0).soil_pct;
+    CHECK(fabs(s2 - truth(&w20, 400.0).soil_pct) <= 1e-12 * s2);
+    CHECK(s2 > s0 + 19.9 && s2 < s0 + 20.0); /* +20 minus a little extra drying */
+    CHECK(truth(&wbig, 400.0).soil_pct == 100.0); /* 50 + 80 -> clamped */
+}
+
+/* Optional review items: WATER is not ramped (the API says so too), and a
+ * very short window is still valid and well behaved. */
+static void test_ramp_types_and_short_windows(void)
+{
+    struct sim_event w = env_event(SIM_EV_WATER, 100.0, 400.0, 10.0);
+    CHECK(sim_event_ramp(&w, 99.0) == 0.0);
+    CHECK(sim_event_ramp(&w, 100.0) == 1.0); /* full strength from the start */
+    CHECK(sim_event_ramp(&w, 250.0) == 1.0);
+    CHECK(sim_event_ramp(&w, 400.0) == 0.0);
+
+    struct sim s;
+    init_scn(&s, SIM_SCN_NORMAL, 13, -1.0);
+    struct sim_event blip = env_event(SIM_EV_HEAT, 10 * HOUR, 10 * HOUR + 0.001, 5.0);
+    CHECK_EQ_INT(sim_add_event(&s, &blip), 0);
+    for (double dt = 0.0; dt < 0.001; dt += 0.0001) {
+        double r = sim_event_ramp(&blip, 10 * HOUR + dt);
+        CHECK(r >= 0.0 && r <= 1.0);
+    }
+    /* Middle of the window: full strength. 36000.0005 is not exactly
+     * representable, so allow rounding instead of demanding exactly 1. */
+    CHECK(sim_event_ramp(&blip, 10 * HOUR + 0.0005) > 1.0 - 1e-6);
+    struct sim ref;
+    init_scn(&ref, SIM_SCN_NORMAL, 13, -1.0);
+    CHECK(same_bits(truth(&s, 10 * HOUR + 1.0).temp_c, truth(&ref, 10 * HOUR + 1.0).temp_c));
+}
+
+/* Optional review item: watering behaves the same whether soil is read
+ * every second (real time) or every 37 s (accelerated). */
+static void test_overwater_any_stride(void)
+{
+    struct sim fine, coarse;
+    init_scn(&fine, SIM_SCN_OVERWATER, 14, -1.0);
+    init_scn(&coarse, SIM_SCN_OVERWATER, 14, -1.0);
+    int same = 1, compared = 0;
+    for (long t = 0; t <= 30 * 3600; t++) {
+        struct gh_msg mf = measure(&fine, GH_SENSOR_SOIL, (double)t);
+        if (t % 37 == 0) {
+            struct gh_msg mc = measure(&coarse, GH_SENSOR_SOIL, (double)t);
+            same &= same_bits(mf.soil_pct, mc.soil_pct);
+            compared++;
+        }
+    }
+    CHECK(same);
+    CHECK(compared > 2900);
 }
 
 /* Review m2: when sim_init rejects a configuration because a built-in event
@@ -523,6 +678,10 @@ int main(void)
     RUN(test_builtin_events_loaded);
     RUN(test_invalid_events_rejected);
     RUN(test_heat_headroom);
+    RUN(test_heat_peak_overlap_only);
+    RUN(test_overlap_combination_rules);
+    RUN(test_ramp_types_and_short_windows);
+    RUN(test_overwater_any_stride);
     RUN(test_reg_check_scenario_reports_event_misfit);
     RUN(test_capacity);
     RUN(test_boundaries_and_ramp);
