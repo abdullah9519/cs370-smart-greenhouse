@@ -155,6 +155,12 @@ An append-only, segmented record log of `gh_msg` records, kept in
   so sorting by name gives age order. Numbers increase and are never reused.
 - `LOCK` is the file the writer holds `flock(LOCK_EX|LOCK_NB)` on. A second
   writer is refused. Readers take no lock.
+- **Single-writer rule.** Only `gh_hub` opens the store for writing, and
+  `gh_hub` never forks. The supervisor fork+execs its children and never
+  opens the store. (An flock belongs to the open file description, and
+  O_CLOEXEC acts only on exec. A child forked without exec after the store
+  was opened would keep LOCK held after the hub died, and the restarted hub
+  would be refused.)
 
 ### Record framing
 ```
@@ -250,6 +256,7 @@ corruption. All integers are little-endian.
 | After `fsync`, before COMMIT | DATA without a commit time | a RECOVERY COMMIT is written |
 | During rotation | the new segment may be missing | the old segment was already fsynced, so nothing is lost |
 | During retention | the old segment is present or gone | both states are valid |
+| `fsync` failed (FAILED state), then close + reopen | the failed batch may be in the page cache but not on disk | **known limitation:** recovery reads it back through the page cache and covers it with a RECOVERY COMMIT, which may certify data that never reached disk (see Known limitations) |
 | Not a crash: a bad record in the middle of the last segment, with valid records after it (bit rot, outside damage) | corruption, not a torn write | **not** truncated (that would destroy fsynced records and reuse their rec_nos); ERROR "mid-segment corruption at offset X" logged, `recovery_corrupt_regions` set, the segment is fsynced and sealed, and writing continues in a new segment |
 
 Only the last segment is scanned and repaired on open. If it holds no DATA,
@@ -260,6 +267,29 @@ valid record after it is a *corrupt region*. A bad or incomplete record with
 nothing valid after it is the segment's *tail*. Only a tail is ever truncated.
 A sealed corrupt segment keeps its bytes as they are, so it is the one other
 exception to "every segment ends on a record boundary" (invariant 2).
+
+### Known limitations
+These are not fixed. They are documented so that evaluation and the soak
+report do not claim more than the store guarantees.
+1. **Recovery after a failed fsync can over-certify.** On Linux, a failed
+   `fsync` may mark dirty pages clean without writing them. A file
+   descriptor opened later (the reopen) does not see the old error (errseq).
+   Recovery then reads the batch back from the page cache, writes a RECOVERY
+   COMMIT, and its own fsync succeeds, so records that may never have
+   reached disk are labeled as surviving. A fix needs a persistent "fsync
+   failed at offset X" marker written before close. In our simulated build
+   this path is reachable only through the test fault hook.
+2. **Walk-back after corruption at the very end of an older segment.** When
+   the last segment holds no DATA, recovery reads older segments to find the
+   last `rec_no`. The resync scan sees past mid-file corruption, but if the
+   corrupt bytes are at the *end* of that older segment, the records there
+   are invisible and their `rec_no`s can be reused by new records. Readers
+   detect the reuse (`rec_no_out_of_order`, WARN) and skip the duplicates.
+   The walk-back itself is not redesigned.
+3. **kill -9 does not model power loss.** SIGKILL keeps the page cache, so
+   the crash tests exercise process crashes only. Power-loss tearing (lost
+   or garbage suffixes) is covered only by the every-offset truncation and
+   appended-garbage tests, not by a real power cut.
 
 ### Reading: `gh_store_scan(dir, opts, cb, ctx, stats)`
 - **What it yields.** Records with `t_from ≤ msg.t_sample_ns < t_to`, in
