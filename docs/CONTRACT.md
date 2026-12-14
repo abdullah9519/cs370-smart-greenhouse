@@ -173,6 +173,8 @@ $GH_RUN_DIR/
   status          current status, key=value text, one per line
   sim.conf        run configuration for the SIMULATED sensor workers (below)
   events.txt      shared, append-only list of injected events (below)
+  supervisor.lock flock(LOCK_EX|LOCK_NB) held by the one supervisor of this
+                  run dir (proposed by Awwad, pending Abdullah)
   data/           custom storage layer (Mechanism D) segment files
   logs/           one <component>.log per process (hub.log, supervisor.log,
                   sensor-soil.log, sensor-climate.log, sensor-light.log),
@@ -461,6 +463,94 @@ analysis.<SOIL_DRYING|HEAT_STRESS|SENSOR_SUSPECT>.state confidence degraded reas
 `<S>` is `SOIL`, `CLIMATE` or `LIGHT`. Store counters are summed over every
 reopen of this hub process. Reasons are made single-line (control
 characters become spaces).
+
+### Supervisor process (gh_supervisor)
+*Proposed (M3 supervisor) by Awwad, pending Abdullah.* Code:
+`include/supervisor.h`, `src/supervisor/`, binary `build/bin/gh_supervisor`.
+
+- **Invocation.**
+  `gh_supervisor (--new-run | --continue) [--scenario S] [--seed N] [--speed N] [--hours H]`.
+  Exactly one mode is required. Defaults: `normal`, seed 0, speed 1, 72 h.
+  - Env `GH_RUN_DIR` (default `./run`).
+  - Env `GH_SUP_HEARTBEAT_SEC` (1..3600, default 60).
+  - Env `GH_SUP_BIN_DIR`: where `gh_hub` and `gh_sensor` are; default is
+    the supervisor's own directory.
+  - Logs to `logs/supervisor.log`, labeled with the run's backend.
+- **One supervisor per run dir.** It holds `supervisor.lock` for the whole
+  run. A second one exits 1.
+- **--new-run** is refused (exit 2) if `sim.conf` or `events.txt` already
+  exists, or if `data/` is not empty. Otherwise it writes, in this order and
+  before any child is started:
+  1. `sim.conf` with `simconf_write_atomic`, including `boot_id`, with the
+     epoch 3 s in the future;
+  2. `events.txt` with `evfile_create`.
+- **--continue** never writes, recreates or touches either file. It is
+  refused (exit 2) if:
+  - either file is missing;
+  - `boot_id` is missing or belongs to another boot;
+  - a given `--scenario`, `--seed` or `--speed` differs from `sim.conf`.
+- **Speed margin.** The run is refused (exit 2) when
+  `speed × (elapsed + hours) ≥ 390` simulated days. For a new run, elapsed
+  is 0. The simulated timeline ends at 400 days, where workers exit 3. Both
+  refusals happen before anything is written.
+- **Children.** `gh_hub` starts first, then `gh_sensor SOIL`, `CLIMATE` and
+  `LIGHT`. Each child gets the §3 obligations (`pipe2(O_CLOEXEC)`, fork,
+  execve with no shell). In addition:
+  - the child gets its own process group;
+  - the signal mask, SIGPIPE and SIGHUP are reset before exec;
+  - the write end is on fd 3 (`GH_HEARTBEAT_FD=3`), stdin is `/dev/null`,
+    and every other fd is closed;
+  - the supervisor closes its copy of the write end right after fork.
+  - The supervisor never opens the store (§5).
+- **Liveness.**
+  - **Hung:** no heartbeat byte for 5 s. The child gets SIGTERM, then
+    SIGKILL 2 s later, and is restarted.
+  - **EOF:** a heartbeat EOF means the child exited. If it is still not
+    reaped 2 s later, it is handled as hung.
+  - Children are reaped with `waitpid(-1, WNOHANG)` on SIGCHLD (signalfd)
+    and on every loop.
+- **Restart policy.** These rules apply to any end the supervisor did not
+  request (exit 0 included, and death by any signal):
+
+  | end | handling |
+  |---|---|
+  | exit 2 | FAILED-CONFIG, retried at most every 300 s |
+  | exit 3 (sensor) | DONE, never restarted |
+  | anything else | restarted after a backoff of 1, 2, 4 ... 60 s |
+  | more than 5 deaths in 120 s | FAILED-BACKOFF for that child only, retried every 60 s; the other children keep running |
+
+  - A child that stays up for 60 s resets its backoff.
+  - If that child had been FAILED-*, the supervisor logs `RECOVERED`.
+- **Hub exit 1.** If another hub still answers on `hub.sock`, the
+  supervisor logs that as the cause.
+- **Shutdown (SIGTERM or SIGINT).**
+  1. The sensors get SIGTERM, up to 5 s, then SIGKILL.
+  2. Then the hub gets the same, so it flushes the store last.
+  3. The supervisor logs `orderly shutdown` with totals and exits 0.
+- **If the supervisor dies,** its children exit on their own (heartbeat
+  EPIPE, or `getppid()` changes). The process test sees all four gone about
+  1 s after a `kill -9` of the supervisor. `--continue` then resumes the
+  same run.
+- **Exit codes.**
+  - 0: orderly shutdown.
+  - 1: runtime failure, including a lock held by another supervisor.
+  - 2: usage error or refused run.
+- **Logged evidence.**
+  - A startup line: version, `git=` hash, pid, run dir,
+    `backend=SIMULATED`, scenario, seed, speed, hours, mode, epoch, boot id.
+  - A policy line.
+  - `spawned <name> pid=`.
+  - Every end, with its exit code or signal, uptime, and whether it was
+    requested.
+  - `heartbeat EOF`, `hung`, `SIGKILL`, `restarting <name> in <ms>`,
+    `FAILED-CONFIG`, `FAILED-BACKOFF`, `DONE`, `RECOVERED`.
+  - Every `GH_SUP_HEARTBEAT_SEC`, two lines:
+    - each child's pid, alive, state, restarts, deaths, hung kills, last
+      exit, `rss_kb` (VmRSS) and `cpu_ticks` (utime+stime), plus the
+      supervisor's own `rss_kb` and totals;
+    - from the hub's status file: its age, each sensor's
+      state/records/stale, and the store state and counters.
+  - The final `orderly shutdown` line.
 
 ## 4. Logging (`include/log.h`) — owner: Awwad
 
