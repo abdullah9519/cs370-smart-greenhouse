@@ -67,8 +67,8 @@ versions are rejected, not guessed at.
 (`AF_UNIX`, `SOCK_SEQPACKET`). One record per packet, exactly 64 bytes;
 any other packet length is `E_LEN`.
 
-**Sender behavior (`src/sensors/uplink.c`).** *Proposed (B2), pending
-Awwad.*
+**Sender behavior (`src/sensors/uplink.c`).** *Accepted by Awwad
+(2026-12-14).*
 - The worker only sends; the hub never replies. There is no handshake. The
   hub learns the sensor from `sensor_id`.
 - Sends never block (`MSG_DONTWAIT`). Records wait in a fixed queue of 256.
@@ -122,7 +122,7 @@ restarted → OK) / `tick` (~1 Hz, `CLOCK_REALTIME` ns) → `report` any time
 after `init` → `free` once at shutdown. `free` is safe without `init`.
 Functions do not block and do no I/O except logging.
 
-**Process health vs sensor health.** *Proposed (B2), pending Awwad. This
+**Process health vs sensor health.** *Accepted by Awwad (2026-12-14). This
 replaces "restarted → OK" above once agreed.* A worker process can be
 healthy while its sensor is not (an unplugged sensor sends FAULT records;
 missing samples send nothing). A restarted worker can also be restarted in
@@ -181,8 +181,8 @@ $GH_RUN_DIR/
 
 **status file.** Written by the hub to `status.tmp` then `rename()`d over
 `status`, so readers (CLI, soak checker) never see a partial file. Always
-contains at least `backend=SIMULATED|REPLAY|REAL` and a timestamp; other keys
-are defined when the hub is implemented.
+contains at least `backend=SIMULATED|REPLAY|REAL` and a timestamp; the other
+keys are listed under "Hub process" below.
 
 **data/.** Holds the Mechanism D record log: `seg-<n>.log` segment files and a
 `LOCK` file that only the writer locks. Every stored record keeps its `backend`
@@ -372,6 +372,95 @@ boot_id=0f3c2a51-8e4d-4b7e-9a10-3d2b1c0e9f88
   (slots, records, missing, skipped, sent, queued, dropped, connects, events,
   heartbeats, `rss_kb`). Repeating errors are rate-limited (measure/encode
   errors: first, then one a minute with a suppressed count).
+
+### Hub process (gh_hub)
+*Proposed (M3 hub) by Awwad, pending Abdullah.* Code: `include/hub.h`,
+`src/hub/`, binary `build/bin/gh_hub`.
+
+- **Invocation.** `gh_hub` (no arguments). Env `GH_RUN_DIR` (default
+  `./run`), optional `GH_HEARTBEAT_FD`, optional `GH_HUB_STALE_MIN_MS`. Reads
+  `sim.conf` if present (absent: defaults, speed 1, periods 5000/1000/1000).
+  Logs to `logs/hub.log`, labeled with the sim.conf backend. One single
+  thread; it never forks (§5 single-writer rule).
+- **Socket.** An existing `hub.sock` is removed only after `connect()` to it
+  fails (nobody listening). If a hub is listening, the new one exits 1 and
+  leaves the socket alone. At shutdown it unlinks the socket only if the file
+  is still the one it created.
+- **Per connection** (seq state is kept per connection and never per sensor,
+  because an old and a new worker of one sensor can overlap during a restart):
+  - The connection's peer pid is read with `SO_PEERCRED`.
+  - The first valid record binds the connection to its `sensor_id`. A later
+    valid record for another sensor is a protocol error: it is counted and
+    the connection is closed.
+  - A seq gap within one connection is transport loss (`seq_gaps`,
+    `records_lost`).
+  - A packet that fails `gh_msg_decode` is counted by error code, under the
+    connection's sensor (or `unidentified` before the first valid record),
+    and is dropped. The connection stays open.
+  - The hub drains at most 64 packets per connection per wake.
+- **Store.** Valid records go to `gh_store_append`. A FAILED store is closed
+  and reopened at 1, 2, 4 ... 30 s. The hub logs one `STORE DEGRADED` line and
+  one `STORE RECOVERED` line per outage, and keeps running without storage
+  meanwhile (`records_dropped_store_down`). An append that returns -2 counts
+  as `records_uncertain`, never as dropped.
+- **Health** (§2): the newest record's status, made at least DEGRADED while
+  the sensor's data is **stale**. A sensor is stale when no record came for
+  more than `max(3 × period_ms, stale_min_ms)` (CLOCK_MONOTONIC).
+  - `stale_min_ms` defaults to 10000 and can be set with `GH_HUB_STALE_MIN_MS`
+    (plain decimal, 0..3600000; anything else is exit 2). The floor exists
+    because the `missing` fault drops up to 30% of samples at random: with
+    3 × 1 s alone, three misses in a row (~2.7% per slot) would flap the
+    health about once a minute.
+  - Before the first record, staleness is counted from hub start.
+  - `analysis_sensor_health` is called only when this state changes. A new
+    connection or worker never sets OK by itself.
+  - The hub cannot see worker heartbeats, so it reports silence as staleness
+    only. Deciding that a worker is hung is the supervisor's job.
+- **Heartbeat.** Same rules as the workers (`GH_HEARTBEAT_FD` checks, EPIPE or
+  parent change → clean exit 0), one byte per 1 s tick.
+- **Accept errors.** On EMFILE/ENFILE (or any other persistent `accept4`
+  error) the listener is left out of `poll()` until the next 1 s tick, so a
+  full fd table costs one attempt a second, not a busy loop. Counted and
+  logged rate-limited.
+- **Exit codes.** 0 clean stop (SIGTERM/SIGINT, or supervisor gone); 1
+  runtime failure (socket, poll, `analysis_init`, another hub listening); 2
+  configuration error (usage, invalid sim.conf, bad `GH_HEARTBEAT_FD` or
+  `GH_HUB_STALE_MIN_MS`, run dir too long for the socket path).
+- **Logged evidence.** The hub logs:
+  - a startup line: version, pid, run dir, backend label, speed, periods,
+    stale limits and store config;
+  - each connection, with its pid, and whether it is a new worker process (first
+    seq 0), a reconnect of the same pid, or a running worker that this hub has
+    not seen before (seq continues, e.g. after a hub restart);
+  - health transitions, `data stale` / `data RECOVERED`, and store outages;
+  - a stats line every 10 min and at shutdown, with `rss_kb`.
+
+**Status file keys** (rewritten every second; `backend=` is always the first
+line). The hub writes `status.tmp` and `rename()`s it, with **no fsync**: the
+rename alone is atomic for readers, and a status file lost to a power cut is
+rewritten within a second, so there is nothing to make durable.
+```
+backend timestamp_ns hub_version pid uptime_s loop_iterations rss_kb heartbeats
+sim_conf speed period_ms_soil period_ms_climate period_ms_light stale_min_ms
+conns_open conns_accepted conns_rejected accept_fd_exhausted accept_errors
+sensor.<S>.state            UNKNOWN | OK | DEGRADED | FAULT
+sensor.<S>.stale stale_ms backend last_status last_seq last_t_sample_ns age_ms
+sensor.<S>.soil_pct | temp_c rh_pct | lux     (owned fields; nan in FAULT; - if none)
+sensor.<S>.peer_pid connections open_connections records seq_gaps records_lost
+sensor.<S>.seq_regress protocol_errors stale_events backend_mismatch
+sensor.<S>.decode_errors and .decode_errors.<len|magic|version|crc|reserved|enum|fields>
+unidentified.decode_errors and .decode_errors.<kind>
+store.state                 OK | DEGRADED | CLOSED
+store.records_appended records_committed batches fsync_file fsync_dir bytes_written
+store.write_errors last_commit_latency_ns max_commit_latency_ns next_rec_no
+store.records_dropped_store_down records_dropped_store_refused records_uncertain
+store.reopens reopen_failures degraded_events
+analysis.backend generated_ns degraded
+analysis.<SOIL_DRYING|HEAT_STRESS|SENSOR_SUSPECT>.state confidence degraded reason
+```
+`<S>` is `SOIL`, `CLIMATE` or `LIGHT`. Store counters are summed over every
+reopen of this hub process. Reasons are made single-line (control
+characters become spaces).
 
 ## 4. Logging (`include/log.h`) — owner: Awwad
 
