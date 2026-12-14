@@ -50,6 +50,34 @@ static void test_invalid_inputs_give_nan(void)
     CHECK(isnan(gh_vpd_kpa(25.0, NAN)));
 }
 
+/* B3: dew point (inverse Tetens). Values agree with published dew point
+ * tables (20 C / 50 % -> 9.3 C, 25 C / 60 % -> 16.7 C, 10 C / 80 % -> 6.7 C). */
+static void test_dewpoint_known_values(void)
+{
+    CHECK(near(gh_dewpoint_c(20.0, 50.0), 9.269629, 1e-5));
+    CHECK(near(gh_dewpoint_c(25.0, 60.0), 16.695622, 1e-5));
+    CHECK(near(gh_dewpoint_c(10.0, 80.0), 6.714257, 1e-5));
+    CHECK(near(gh_dewpoint_c(-5.0, 70.0), -9.603499, 1e-5));
+    CHECK(near(gh_dewpoint_c(30.0, 100.0), 30.0, 1e-9)); /* saturated: Td = T */
+    CHECK(near(gh_dewpoint_c(30.0, 140.0), 30.0, 1e-9)); /* RH clamped to 100 */
+    /* round trip: es(Td) is the actual vapor pressure */
+    for (double t = -10.0; t <= 45.0; t += 5.0)
+        for (double rh = 10.0; rh <= 100.0; rh += 15.0)
+            CHECK(near(gh_es_kpa(gh_dewpoint_c(t, rh)), gh_es_kpa(t) * rh / 100.0, 1e-9));
+    /* drier air or cooler air -> lower dew point */
+    CHECK(gh_dewpoint_c(25.0, 40.0) < gh_dewpoint_c(25.0, 60.0));
+}
+
+static void test_dewpoint_invalid(void)
+{
+    CHECK(isnan(gh_dewpoint_c(NAN, 50.0)));
+    CHECK(isnan(gh_dewpoint_c(25.0, NAN)));
+    CHECK(isnan(gh_dewpoint_c(INFINITY, 50.0)));
+    CHECK(isnan(gh_dewpoint_c(-300.0, 50.0)));
+    CHECK(isnan(gh_dewpoint_c(25.0, 0.0)));  /* no vapor: no dew point */
+    CHECK(isnan(gh_dewpoint_c(25.0, -5.0)));
+}
+
 int main(void)
 {
     printf("test_vpd\n");
@@ -58,5 +86,7 @@ int main(void)
     RUN(test_vpd_monotonic);
     RUN(test_vpd_rh_clamped);
     RUN(test_invalid_inputs_give_nan);
+    RUN(test_dewpoint_known_values);
+    RUN(test_dewpoint_invalid);
     return TEST_REPORT();
 }

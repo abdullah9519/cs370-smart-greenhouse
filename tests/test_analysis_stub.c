@@ -8,7 +8,7 @@
 
 static void test_hub_call_sequence(void)
 {
-    CHECK_EQ_INT(analysis_init(), 0);
+    CHECK_EQ_INT(analysis_init(NULL), 0);
 
     struct gh_msg m;
     gh_msg_init(&m, GH_SENSOR_SOIL, GH_BACKEND_SIM);

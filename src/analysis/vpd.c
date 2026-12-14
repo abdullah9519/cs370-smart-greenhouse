@@ -20,3 +20,13 @@ double gh_vpd_kpa(double t_c, double rh_pct)
         rh_pct = 100.0;
     return gh_es_kpa(t_c) * (1.0 - rh_pct / 100.0);
 }
+
+double gh_dewpoint_c(double t_c, double rh_pct)
+{
+    if (!isfinite(t_c) || !isfinite(rh_pct) || t_c <= -237.3 || rh_pct <= 0.0)
+        return NAN;
+    if (rh_pct > 100.0)
+        rh_pct = 100.0;
+    double x = log(gh_es_kpa(t_c) * rh_pct / 100.0 / 0.6108);
+    return 237.3 * x / (17.27 - x);
+}

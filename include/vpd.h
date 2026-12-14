@@ -23,4 +23,15 @@ double gh_es_kpa(double t_c);
  * not finite or t_c <= -237.3. */
 double gh_vpd_kpa(double t_c, double rh_pct);
 
+/* Dew point in degrees C: the temperature at which the air's water vapor
+ * would saturate. It is the inverse of the same Tetens formula:
+ *   e  = es(T) * RH / 100                (actual vapor pressure, kPa)
+ *   Td = 237.3 * x / (17.27 - x),  x = ln(e / 0.6108)
+ * so gh_es_kpa(gh_dewpoint_c(T, RH)) == e (up to rounding). Used by the
+ * analysis: the moisture in the air changes slowly, so a dew point that
+ * climbs steadily for hours points to a drifting temperature sensor.
+ * rh_pct is clamped to at most 100. Returns NaN if either input is not
+ * finite, t_c <= -237.3, or rh_pct <= 0 (no vapor: no dew point). */
+double gh_dewpoint_c(double t_c, double rh_pct);
+
 #endif
