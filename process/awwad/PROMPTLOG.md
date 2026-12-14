@@ -1452,7 +1452,16 @@ memcheck rc=0
 ```
 
 ### My judgment
-[NOT RECORDED — Awwad]
+The first plan never answered "what happens if the supervisor itself dies?", and
+that's the first thing an examiner will ask about a Mechanism E design. Test 13
+shows the answer: all four children exit on their own within about a second, and
+--continue brings the run back with the same sim.conf and events.txt. The mutation
+check showed something I wouldn't have guessed: test 13 still passes with the fd
+leak, because the workers have two independent ways to notice the supervisor is
+gone (EPIPE and the parent-change check). That's good design, but it means only the
+fd-count and EOF tests can catch the leak, which is why both exist. I cut test 8 to
+4 rounds so a single timing death can't trip the storm limit and fail the test for
+the wrong reason. A test should fail only when the code is wrong.
 
 ### What changed
 - `7a8f610`: `include/supervisor.h`, `src/supervisor/sup_policy.c` (with the
@@ -1464,4 +1473,4 @@ memcheck rc=0
   feedback. The mutation is not committed.
 - `cfbbbd6`: CONTRACT §3 "Supervisor process (gh_supervisor)" and `supervisor.lock` in
   the run-dir layout, marked pending Abdullah.
-- Transcript copy for this session: [NOT RECORDED].
+- The raw session transcript is copied to process/awwad/transcripts/ on 2026-12-14.
