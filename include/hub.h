@@ -16,6 +16,7 @@
 
 #include "gh_common.h"
 #include "msg.h"
+#include "store.h"
 
 #define HUB_MAX_CONNS 32               /* connection table size                  */
 #define HUB_DRAIN_MAX 64               /* packets read per connection per wake   */
@@ -126,5 +127,52 @@ struct hub_hev hub_health_check(struct hub_health *h, uint64_t now_mono_ns);
 
 /* "OK", "DEGRADED", "FAULT" or "UNKNOWN". */
 const char *hub_health_name(int eff);
+
+/* ------------------------------------------------------------------ store */
+
+/* The hub's use of the store (CONTRACT §5, invariant 6): a FAILED store is
+ * closed and reopened with backoff 1, 2, 4 ... 30 s while the hub keeps
+ * running without storage and counts what it drops. One "STORE DEGRADED"
+ * line per outage, one "STORE RECOVERED" line when it ends. Time is passed
+ * in (CLOCK_MONOTONIC ns). */
+#define HUB_PATH_MAX 200
+#define HUB_STORE_BACKOFF_MIN_MS 1000u
+#define HUB_STORE_BACKOFF_MAX_MS 30000u
+#define HUB_STORE_SUMMARY_NS 60000000000ull /* "still down" WARN at most 1/min */
+
+struct hub_store {
+    char dir[HUB_PATH_MAX + 16];
+    struct gh_store_cfg cfg;
+    struct gh_store *st;        /* NULL while down                          */
+    int down;                   /* DEGRADED: waiting to reopen              */
+    uint64_t down_since_ns, next_reopen_ns, backoff_ms, last_summary_ns;
+    uint64_t dropped_down;      /* valid records not stored: store down     */
+    uint64_t dropped_refused;   /* append returned -1                       */
+    uint64_t uncertain;         /* append returned -2: may be on disk       */
+    uint64_t reopens;           /* successful reopens after an outage       */
+    uint64_t reopen_failures;
+    uint64_t degraded_events;   /* outages                                  */
+    uint64_t dropped_at_down;   /* dropped_down when this outage began      */
+    uint64_t attempts_this_outage;
+    struct gh_store_stats prev; /* counters of store instances already closed */
+};
+
+/* First open. 0 = open; 1 = open failed, store DEGRADED (reopens later);
+ * -1 = dir too long (configuration error). cfg NULL = defaults. */
+int hub_store_start(struct hub_store *hs, const char *dir, const struct gh_store_cfg *cfg,
+                    uint64_t now_mono_ns);
+
+/* Store one valid record, or count it as dropped. */
+void hub_store_append(struct hub_store *hs, const struct gh_msg *m, uint64_t now_mono_ns);
+
+/* Call every loop iteration: gh_store_poll while up, reopen when due while
+ * down. */
+void hub_store_poll(struct hub_store *hs, uint64_t now_mono_ns);
+
+/* Close (flush + final COMMIT). 0, or -1 if the close reported a failure. */
+int hub_store_stop(struct hub_store *hs);
+
+/* Counters over every store instance of this hub (closed ones + current). */
+void hub_store_totals(const struct hub_store *hs, struct gh_store_stats *out);
 
 #endif

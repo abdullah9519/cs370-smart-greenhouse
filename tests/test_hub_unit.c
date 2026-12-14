@@ -1,13 +1,18 @@
 /* test_hub_unit.c - pure hub logic: per-connection packet checks, health
  * and staleness. No processes, no sockets; time is a fake clock. */
+#include <errno.h>
 #include <math.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "crc32.h"
 #include "hub.h"
 #include "log.h"
 #include "msg.h"
 #include "runner.h"
+#include "store.h"
+#include "tmpdir.h"
 
 #define MS 1000000ull
 #define SEC 1000000000ull
@@ -335,6 +340,96 @@ static void test_missing_fault_does_not_flap(void)
            (unsigned long long)control);
 }
 
+/* ------------------------------------------------------------------ store */
+
+static int count_cb(const struct gh_store_rec *r, void *ctx)
+{
+    uint64_t *seqmask = ctx;
+    if (r->msg.seq < 64)
+        *seqmask |= 1ull << r->msg.seq;
+    return 0;
+}
+
+static void soil_msg(struct gh_msg *m, uint64_t seq)
+{
+    gh_msg_init(m, GH_SENSOR_SOIL, GH_BACKEND_SIM);
+    m->seq = seq;
+    m->t_sample_ns = 1765530000000000000ull + seq;
+    m->soil_pct = 40.0;
+}
+
+/* FAILED store: -2 counted as uncertain (not dropped), DEGRADED, records
+ * dropped while down, reopen with backoff 1, 2, 4 ... 30 s, RECOVERED. */
+static void test_store_degrade_and_reopen(void)
+{
+    char dir[512], data[600];
+    if (tmp_make(dir, sizeof dir, "hubstore") != 0) {
+        CHECK(0);
+        return;
+    }
+    snprintf(data, sizeof data, "%s/data", dir);
+    struct gh_store_cfg cfg;
+    gh_store_cfg_default(&cfg);
+    cfg.batch_records = 1; /* every append flushes */
+    cfg.batch_ms = 0;
+    static struct hub_store hs;
+    struct gh_msg m;
+    uint64_t t = 1000 * SEC;
+    CHECK_EQ_INT(hub_store_start(&hs, data, &cfg, t), 0);
+    soil_msg(&m, 0);
+    hub_store_append(&hs, &m, t);
+    gh_store_test_fault(GH_STORE_FAULT_FSYNC, 0, EIO);
+    soil_msg(&m, 1);
+    hub_store_append(&hs, &m, t); /* accepted, flush fails: -2 */
+    CHECK_EQ_INT(hs.uncertain, 1);
+    CHECK_EQ_INT(hs.dropped_refused, 0);
+    CHECK(hs.down == 1);
+    CHECK_EQ_INT(hs.degraded_events, 1);
+    soil_msg(&m, 2);
+    hub_store_append(&hs, &m, t);
+    CHECK_EQ_INT(hs.dropped_down, 1);
+
+    /* reopen failures: make the directory unusable (not as root) */
+    int can_block = geteuid() != 0;
+    if (can_block && chmod(data, 0) == 0) {
+        uint64_t want[] = {2000, 4000, 8000, 16000, 30000, 30000};
+        uint64_t at = t + 1 * SEC;
+        hub_store_poll(&hs, at - 1); /* not due yet */
+        CHECK_EQ_INT(hs.reopen_failures, 0);
+        for (size_t i = 0; i < sizeof want / sizeof want[0]; i++) {
+            hub_store_poll(&hs, at);
+            CHECK(hs.down == 1);
+            CHECK_EQ_INT(hs.backoff_ms, want[i]);
+            CHECK_EQ_INT(hs.next_reopen_ns, at + want[i] * MS);
+            at = hs.next_reopen_ns;
+        }
+        CHECK_EQ_INT(hs.reopen_failures, 6);
+        chmod(data, 0755);
+        hub_store_poll(&hs, at);
+    } else {
+        hub_store_poll(&hs, t + 1 * SEC);
+    }
+    CHECK(hs.down == 0);
+    CHECK_EQ_INT(hs.reopens, 1);
+    soil_msg(&m, 3);
+    hub_store_append(&hs, &m, t + 100 * SEC);
+    struct gh_store_stats tot;
+    hub_store_totals(&hs, &tot);
+    CHECK(!tot.failed);
+    CHECK_EQ_INT(hub_store_stop(&hs), 0);
+
+    uint64_t mask = 0;
+    struct gh_store_scan_stats ss;
+    CHECK_EQ_INT(gh_store_scan(data, NULL, count_cb, &mask, &ss), 0);
+    /* 0 and 3 stored; 2 dropped while down; 1 (uncertain) is in the page
+     * cache and recovery covers it (CONTRACT §5 known limitation 1). */
+    CHECK(mask & 1ull);
+    CHECK(mask & (1ull << 3));
+    CHECK(!(mask & (1ull << 2)));
+    CHECK_EQ_INT(ss.corrupt_records, 0);
+    tmp_rm_rf(dir);
+}
+
 int main(void)
 {
     log_set_stderr(0);
@@ -347,5 +442,6 @@ int main(void)
     RUN(test_health_staleness);
     RUN(test_restart_alone_never_sets_ok);
     RUN(test_missing_fault_does_not_flap);
+    RUN(test_store_degrade_and_reopen);
     return TEST_REPORT();
 }
