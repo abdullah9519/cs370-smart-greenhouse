@@ -266,7 +266,9 @@ static void drain(struct hub *h, struct hub_conn *c, uint64_t now)
             LOG_INFO("%s: pid %ld on a new connection, first seq %llu (%s)", sname(c->sensor),
                      (long)c->pid, (unsigned long long)m.seq,
                      S->bound_pid == c->pid ? "reconnect of the same worker process"
-                                            : "new worker process");
+                     : m.seq == 0
+                         ? "new worker process"
+                         : "worker already running (seq continues), not seen by this hub before");
             S->bound_pid = c->pid;
         }
         if ((pi.gap || pi.regress) && rl_may(&h->rl_gap, now)) {
