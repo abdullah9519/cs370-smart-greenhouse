@@ -48,10 +48,43 @@ build/bin/gh_simgen --run-dir run --hours 48 --out /tmp/soak_truth   # truth for
 
 The full format is in `include/simgen.h`.
 
+## Analysis replay (gh_analyze)
+
+`build/bin/gh_analyze` replays a SIMULATED dataset through the analysis
+pipeline (the same code the hub calls) and writes its decisions as CSV:
+
+```
+build/bin/gh_simgen --scenario recovery --seed 1 --hours 48 --speed 10 --out /tmp/rec
+build/bin/gh_analyze --dataset /tmp/rec --out /tmp/rec_decisions.csv
+build/bin/gh_analyze --dataset /tmp/rec --every-s 600 --verbose     # to stdout, log every change
+```
+
+- It reads only `measurements.csv` and a few settings from `meta.txt`. It
+  never reads the ground truth or the scenario name, so its decisions can be
+  scored against the truth files fairly.
+- The output starts with a `# SIMULATED` line. It has one row per N
+  simulated seconds (default 60) and one at every state change: the three
+  diagnoses (state, confidence, degraded), the three sensor states and the
+  reasons.
+- The same dataset gives byte-identical output.
+- It passes the dataset's speed and sample periods to `analysis_init`, so
+  accelerated datasets are analysed on the right time scale. Speeds 1 to 200
+  are tested (`docs/ANALYSIS.md` §7 lists what changes with speed).
+
+The three diagnoses (SOIL_DRYING, HEAT_STRESS, SENSOR_SUSPECT), their rules
+and thresholds are explained in `docs/ANALYSIS.md`.
+
 ## Current Status
 
-M0/M1:
-- Repository initialized
-- CLAUDE.md initialized
-- Problem memo drafted
-- Hardware planning in progress
+- M0–M2: repository, team rules (`CLAUDE.md`), problem memo, and the
+  hardware abstraction with a SIMULATED backend (hardware left the team).
+- M3 (B1–B2): SIMULATED sensor model and scenarios, the dataset generator
+  with independent ground truth (`gh_simgen`), the storage layer
+  (Mechanism D), and the sensor worker processes with IPC to the hub.
+- B3: the analysis pipeline that replaces the stub (three diagnoses), and
+  the `gh_analyze` replay tool.
+- M3 (Awwad): the hub (`gh_hub`) and the supervisor (`gh_supervisor`),
+  Mechanism E. Until the hub passes `struct gh_analysis_cfg` to
+  `analysis_init` (Awwad's fix in progress), the hub does not compile
+  against the B3 analysis API.
+- Not yet built: the CLI, the 48-hour soak, and the formal evaluation (B5).

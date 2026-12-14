@@ -107,7 +107,12 @@ any other packet length is `E_LEN`.
 ## 2. Analysis API (`include/analysis.h`) — owner: Abdullah
 
 ```c
-int  analysis_init(void);
+struct gh_analysis_cfg {
+    enum gh_backend backend;              /* label before any record      */
+    uint32_t speed;                       /* simulated s per wall s       */
+    uint32_t period_ms[GH_SENSOR_COUNT];  /* wall-clock sample periods    */
+};
+int  analysis_init(const struct gh_analysis_cfg *cfg);
 void analysis_feed(const struct gh_msg *m);
 void analysis_sensor_health(enum gh_sensor s, enum gh_status st);
 void analysis_tick(uint64_t now_ns);          /* called ~1 Hz by hub */
@@ -117,13 +122,33 @@ void analysis_free(void);
 
 Called only from the hub's single thread, in this pattern:
 `init` once → many `feed` (each decoded record) / `sensor_health` (when the
-hub or supervisor sees a sensor process change state, e.g. died → FAULT,
-restarted → OK) / `tick` (~1 Hz, `CLOCK_REALTIME` ns) → `report` any time
-after `init` → `free` once at shutdown. `free` is safe without `init`.
-Functions do not block and do no I/O except logging.
+hub or supervisor sees a sensor process die: FAULT; see below) / `tick`
+(~1 Hz, `CLOCK_REALTIME` ns) → `report` any time after `init` → `free` once
+at shutdown. `free` is safe without `init`. Functions do not block and do no
+I/O except logging.
 
-**Process health vs sensor health.** *Accepted by Awwad (2026-12-14). This
-replaces "restarted → OK" above once agreed.* A worker process can be
+**`analysis_init` configuration.** *Requested by Awwad (2026-12-14): his
+hub already reads speed and periods from sim.conf and keeps them "for
+analysis_init(cfg)" (`src/hub/hub.c`). Open, Awwad's side: the hub still
+calls `analysis_init()` with no argument and must pass this struct; until
+it does, the hub does not compile against this API.*
+- `cfg == NULL` means backend SIM, speed 1, periods 5000/1000/1000 ms
+  (soil, climate, light).
+- `backend` labels the report before any record arrives. After that the
+  least real backend wins (SIMULATED < REPLAY < REAL).
+- `speed` (1..3600, simulated seconds per wall second, as in sim.conf)
+  converts elapsed `t_sample_ns` into simulated time. Dwells and trends are
+  in simulated time.
+- `period_ms` (100..60000) are the **wall-clock** sample periods, used for
+  staleness and loss.
+- An invalid config returns -1 (ERROR logged) and the analysis stays
+  uninitialised (`report` returns -1). Above speed 200 (the tested range)
+  init logs a WARN.
+- The hub fills it from `sim.conf` (`speed`, `period_ms_*`); without that,
+  an accelerated run is analysed as speed 1.
+
+**Process health vs sensor health.** *Accepted by Awwad (2026-12-14).* A
+worker process can be
 healthy while its sensor is not (an unplugged sensor sends FAULT records;
 missing samples send nothing). A restarted worker can also be restarted in
 the middle of an unplug. So:
@@ -160,8 +185,50 @@ data); top-level `degraded` says the system as a whole is running on less
 than full sensor input. `backend` must be reported truthfully so the hub,
 status file, and CLI can label output.
 
-Current state: `src/analysis/analysis.c` is a stub (all OK, confidence 0,
-reason "stub: analysis not implemented").
+**Current state (B3).** The stub is replaced by the real pipeline
+(`src/analysis/`, design and thresholds in `docs/ANALYSIS.md`). The enums,
+`struct gh_report` and `gh_msg` above are **unchanged**; of the six
+functions only `analysis_init` changed (the config above). Behavior a
+caller can rely on:
+- `analysis_report` returns -1 before `init` (and for NULL). Before any data
+  every diagnosis is `OK`, confidence 0, degraded, reason "waiting for data".
+- Reasons contain no comma (safe in CSV and key=value files).
+- `backend` is the least real of the configured backend and every backend
+  seen (SIMULATED < REPLAY < REAL).
+- `sensor_health(s, FAULT)` marks the sensor DOWN until its next record. OK
+  and DEGRADED calls are ignored (the agreed pattern sends none).
+- Invalid records (failing `gh_msg_validate`) are ignored and counted.
+- `tick` may come at any rate; about 1 Hz is assumed for the timing claims.
+- No allocation: memory is fixed at build time.
+
+**Additions — Proposed (B3), pending Awwad.** Items 2–5 are additive and
+optional: a hub that uses only the six calls above still works.
+1. **Startup grace** (behavior, not API). A sensor **never seen** since
+   `init` stays UNKNOWN (its diagnoses degraded, no SUSPECT ALERT) until
+   `max(10 periods, 60 s + 1 period)` of wall time after the first tick;
+   then it becomes STALE (SUSPECT ALERT). The 60 s matches the sim.conf
+   epoch lead (§3), and the period covers the worker's connect backoff.
+   **Ask Awwad:** the hub's start order, and whether 60 s is enough. The
+   exact value is `TH_STARTUP_GRACE_WALL_S` in
+   `src/analysis/analysis_internal.h`.
+2. `int analysis_sensor_report(enum gh_sensor, struct gh_sensor_report *)`:
+   per-sensor input state (`UNKNOWN OK SUSPECT FAULT STALE DOWN
+   RECOVERING`), an issue bitmask, the age of the last record, the
+   estimated loss, counters and a reason. For the status file and the CLI.
+3. `int analysis_get_stats(struct analysis_stats *)`: cumulative counters
+   (records, ignored, rejected, spikes, seq gaps, restarts, time
+   regressions, waterings, ticks, problem episodes and recoveries per
+   sensor, transitions per diagnosis). For the soak heartbeat's "cumulative
+   event counts".
+4. Name helpers `gh_diag_name`, `gh_state_name`, `gh_input_state_name`
+   (stable strings, "INVALID" when out of range).
+5. Status file (the format belongs to Awwad; his hub already writes the
+   `analysis.*` keys of §3). Suggested additions in the same style:
+   - `analysis.sensor.<S>.state=<INPUT_STATE>` and `.issues`, from item 2;
+   - the item 3 counters as `analysis.stats.<name>`, and in the stats line.
+
+All of these are in `include/analysis.h`. None is used by Awwad's code
+until agreed.
 
 ## 3. Run directory — owner: Awwad
 
@@ -193,16 +260,15 @@ inside the embedded `gh_msg`. The format is in section 5.
 ### events.txt: shared injected events (B2)
 Code: `include/evfile.h`, `src/sensors/evfile.c` (owner: Abdullah).
 
-**Status.** Awwad proposed this events file and its line format to Abdullah
-in a text message and asked him to document it here. That message is the
-only record; Awwad has not yet reviewed this section in the repository. The
-**format** below (file name, header line, the six fields and their meaning)
-is Awwad's proposal. The **reading and writing rules** after it (ordering,
-partial and torn lines, invalid/rejected lines, retroactive events,
-polling, rewrites, file errors, writer locking) were added by Abdullah in B2
-and are *proposed, pending Awwad*.
+**Status.** The **format** below (file name, header line, the six fields
+and their meaning) was Awwad's proposal. The **reading and writing rules**
+after it were added by Abdullah in B2, and changed after Awwad's B2 review
+(admission check on injection, no file creation by writers, a refused
+header stops the worker). *Accepted by Awwad (2026-12-14, as reported by Abdullah). Awwad's own
+notes at `b99a29d` still list this section as pending, so he confirms it
+in his review of this change.*
 
-Format (Awwad's proposal):
+Format:
 
 ```
 # gh-events v1: type target start_s end_s mag prob
@@ -217,13 +283,27 @@ unplug SOIL 72000 72600 0 0
   window `[start_s, end_s)`. `mag` and `prob` are as in `struct sim_event`
   (`include/sim.h`).
 
-Rules (*proposed by Abdullah, B2, pending Awwad*):
+Rules (Abdullah, B2; accepted as above):
 - **Append-only.** The supervisor creates the file with only the header at
   the start of a run (`evfile_create`: tmp + fsync + rename). Nobody edits,
   truncates or replaces it during a run.
 - **Writers** (the CLI) append only through `evfile_append`: one line on an
   `O_APPEND` descriptor under `flock(LOCK_EX)`, short and interrupted writes
-  completed, then `fsync`. The lock serialises writers, so a line is never
+  completed, then `fsync`. The file must already exist (no `O_CREAT`): a
+  writer never creates it without its header, and a mistyped run directory
+  fails instead of "succeeding" with no worker reading.
+- **Admission (B2 review fix).** Under the same lock, before writing,
+  `evfile_append` rebuilds the event table exactly as a worker does
+  (scenario and seed from the `sim.conf` next to the file, then every line)
+  and runs `sim_event_check` on the new event. It returns
+  `EVFILE_APPEND_FULL` (-2) when the table already holds `SIM_MAX_EVENTS` =
+  16 events (the scenario's built-in ones plus accepted injected ones), and
+  `EVFILE_APPEND_REJECTED` (-3) for any other refusal (overlapping fault,
+  heat headroom, ranges); in both cases nothing is written and the reason
+  is logged and returned (`evfile_append_checked`). Because check and write
+  are one step under the lock, concurrent injectors cannot overfill the
+  table. The capacity is per run: expired events are not freed (freeing
+  them would make a restarted worker's table depend on when it started). The lock serialises writers, so a line is never
   interleaved with another writer's even if it needs several `write()`s;
   readers take no lock, because they only consume complete lines.
 - **Torn lines.** If the file does not end in `\n` (a writer crashed or a
@@ -239,12 +319,16 @@ Rules (*proposed by Abdullah, B2, pending Awwad*):
   contents), and all workers and restarts agree.
 - **Incomplete line** (no `\n` yet): waits, and is applied once complete.
 - **Blank lines and `#` lines** are ignored. If line 1 starts with
-  `# gh-events v`, it must say `v1`, or the whole file is refused (ERROR).
+  `# gh-events v`, it must say `v1`, or the whole file is refused: a worker
+  then stops with exit 2 (configuration error), at startup or when a
+  rewritten file has such a header, instead of running without its events.
 - **Invalid line** (does not parse, or is over 255 bytes): WARN, counted,
   skipped. **Rejected line** (parses, but `sim_event_check` refuses it:
   table full at `SIM_MAX_EVENTS` = 16 including scenario events, an
   overlapping fault on the same sensor, heat headroom, ranges): WARN with
-  the reason, counted, skipped. Every worker rejects the same lines.
+  the reason, counted, skipped. Every worker rejects the same lines. With
+  the admission check such a line only appears if something bypassed
+  `evfile_append`.
 - **Retroactive event** (`start_s` before the current simulated time):
   still applied, with a WARN, because deciding by "now" would make workers
   disagree. Refusing them is the CLI's job; it should require `start_s` at
@@ -261,7 +345,10 @@ Rules (*proposed by Abdullah, B2, pending Awwad*):
   retried at the next poll.
 
 ### sim.conf: SIMULATED run configuration
-*Proposed (B2), pending Awwad*, including the optional `boot_id` key. Code:
+*Accepted by Awwad (2026-12-14, as reported by Abdullah). Awwad's own
+notes at `b99a29d` still list this section as pending, so he confirms it
+in his review of this change. Includes the
+optional `boot_id` key.* Code:
 `include/simconf.h`, `src/sensors/simconf.c`.
 
 ```
@@ -280,7 +367,9 @@ boot_id=0f3c2a51-8e4d-4b7e-9a10-3d2b1c0e9f88
 ```
 - Written by the supervisor at the start of a run, **before** it starts the
   workers, with `simconf_write_atomic` (tmp + fsync + rename + directory
-  fsync). Workers read it once at startup.
+  fsync). Workers read it once at startup. Missing or invalid: exit 2. It
+  exists but cannot be read (EACCES, EMFILE, EIO...): exit 1, so the
+  supervisor retries with backoff (B2 review fix).
 - **One run, one sim.conf.** A supervisor that restarts and continues the
   same run must keep the existing `sim.conf` (same epoch, scenario, seed,
   speed) and never rewrite it: workers already running keep their copy, so
@@ -318,7 +407,9 @@ boot_id=0f3c2a51-8e4d-4b7e-9a10-3d2b1c0e9f88
   48-hour wall-clock run (the soak) needs `speed` <= 200.
 
 ### Sensor worker processes
-*Proposed (B2), pending Awwad.* Code: `include/sensor.h`,
+*Accepted by Awwad (2026-12-14, as reported by Abdullah). Awwad's own
+notes at `b99a29d` still list this section as pending, so he confirms it
+in his review of this change.* Code: `include/sensor.h`,
 `src/sensors/sensor.c`, binary `build/bin/gh_sensor`.
 
 - **Invocation.** `gh_sensor <SOIL|CLIMATE|LIGHT>` (exact upper case, as in
@@ -345,8 +436,10 @@ boot_id=0f3c2a51-8e4d-4b7e-9a10-3d2b1c0e9f88
     supervisor;
   - `fork` + `exec` the worker directly (no shell in between), so the
     worker's parent is the supervisor.
-- **Worker side.** `GH_HEARTBEAT_FD` must be an open pipe opened for
-  writing; the read end (wrong direction) is a configuration error (exit 2).
+- **Worker side.** `GH_HEARTBEAT_FD` must be the write end of a pipe:
+  fd >= 3, a FIFO, opened `O_WRONLY`. A standard stream (0-2), the read end,
+  or a FIFO opened `O_RDWR` (it never reports EPIPE, so the worker could not
+  see the supervisor die) is a configuration error (exit 2) (B2 review fix).
   A supervised worker stops with exit 0 when the heartbeat write fails with
   EPIPE (supervisor's read end closed), **or** when its parent process
   changes (`getppid()` differs from startup). The second check catches a
@@ -357,9 +450,9 @@ boot_id=0f3c2a51-8e4d-4b7e-9a10-3d2b1c0e9f88
   | code | meaning | supervisor |
   |---|---|---|
   | 0 | clean stop: SIGTERM/SIGINT, or heartbeat pipe closed | none |
-  | 1 | unexpected runtime failure | restart with backoff |
+  | 1 | unexpected runtime failure, including a `sim.conf` that exists but cannot be read | restart with backoff |
   | 0 | (also) stop requested during startup, before the first sample | none |
-  | 2 | configuration error (argv, env, sim.conf, path length, heartbeat fd missing / not a pipe / not writable, `boot_id` of another boot, epoch more than 60 s in the future) | do not restart in a loop; log it |
+  | 2 | configuration error (argv, env, sim.conf missing or invalid, path length, heartbeat fd not open / fd 0-2 / not a pipe / not `O_WRONLY`, `boot_id` of another boot, epoch more than 60 s in the future, `events.txt` header not v1) | do not restart in a loop; log it |
   | 3 | simulated timeline exhausted (past 400 simulated days) | do not restart |
 - **Signals.** SIGTERM/SIGINT stop it cleanly: it flushes what it can
   without blocking, closes the socket (the hub sees EOF) and the heartbeat
