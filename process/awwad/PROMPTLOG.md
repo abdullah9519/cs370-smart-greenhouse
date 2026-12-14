@@ -933,3 +933,331 @@ Twelve commits, `98c08db..2ac095e`, all on `main` and not pushed:
 - The review findings and the plan are in the plan file under `~/.claude/plans/`,
   outside the repo. The raw session transcript is [NOT RECORDED] in `transcripts/`
   as of this entry.
+
+---
+
+## Episode 7 — Review of my partner's work (B2 sensor workers + B1.3 dataset generator)
+
+### Context
+M3. Abdullah's B2 work (simulated sensor workers, uplink/IPC, heartbeat, events file,
+recovery; commit `f5b60d6`) and B1.3 work (simulated dataset generator with
+independent ground truth; commit `0c29213`) were merged into `main` through PRs #2,
+#3 and #4 (`1850c89`, `20d5d29`, `321fb22`). B2 also proposed contract text in
+CONTRACT.md §1 (sender behavior), §2 (process health vs sensor health) and §3
+(events.txt rules, sim.conf, sensor worker processes), all marked "pending Awwad".
+
+### What I asked
+[NOT RECORDED] The prompt for the fresh-context review, and its findings, are not in
+the session this entry was drafted from. That session began after `/clear` with the
+hub task (Episode 8).
+
+### What the agent did
+[NOT RECORDED] for the review itself: the findings on exit codes, the 16-event cap,
+heartbeat fd checks, the events.txt lifecycle and per-connection seq, and my triage
+of them.
+
+What the drafting session can show is what the hub took from B2, as stated in my hub
+task prompt and in the committed code:
+- **Per-connection seq.** My hub prompt said: "Key ALL seq state by connection
+  (SO_PEERCRED pid), never by sensor_id: two connections for one sensor can briefly
+  overlap during a worker restart (old worker draining, new one starting)." The hub
+  keeps seq in `struct hub_conn` (`include/hub.h`). `test_overlapping_connections`
+  (unit and process) checks it.
+- **Heartbeat fd checks and exit codes.** My prompt said: "same rules and exit codes as
+  the sensor workers in CONTRACT §3". `src/hub/hub.c` has its own copy of the checks
+  (decimal, open, FIFO, opened for writing → else exit 2; EPIPE or parent change →
+  exit 0), because `heartbeat_fd_from_env` is `static` in Abdullah's `sensor.c`.
+- **Process health vs sensor health.** My prompt said: "A worker restart alone never
+  sets OK." `test_restart_alone_never_sets_ok` checks it.
+- **Events.** The process test `test_fault_via_events` uses Abdullah's
+  `evfile_create` and `evfile_append` to inject an unplug, as the CLI will.
+- **16-event cap.** `SIM_MAX_EVENTS` is 16 in `include/sim.h`. The hub does not depend
+  on it. [NOT RECORDED: what I decided about it.]
+
+### Evidence (verbatim)
+The contract markers as they stood before this session's commit `d19a8c1`:
+```
+-**Sender behavior (`src/sensors/uplink.c`).** *Proposed (B2), pending
+-Awwad.*
++**Sender behavior (`src/sensors/uplink.c`).** *Accepted by Awwad
++(2026-12-14).*
+```
+```
+-**Process health vs sensor health.** *Proposed (B2), pending Awwad. This
++**Process health vs sensor health.** *Accepted by Awwad (2026-12-14). This
+```
+The §3 markers were left as they were. `grep` after the edit:
+```
+201:and are *proposed, pending Awwad*.
+218:Rules (*proposed by Abdullah, B2, pending Awwad*):
+262:*Proposed (B2), pending Awwad*, including the optional `boot_id` key. Code:
+319:*Proposed (B2), pending Awwad.* Code: `include/sensor.h`,
+```
+[NOT RECORDED] The review output itself.
+
+### My judgment
+[NOT RECORDED — Awwad]
+
+### What changed
+- §1 sender behavior and §2 process vs sensor health are marked "Accepted by Awwad
+  (2026-12-14)" (commit `d19a8c1`). The §3 B2 sections are still "pending Awwad".
+- The hub implements the per-connection seq, heartbeat and exit-code rules (Episode 8).
+- [NOT RECORDED] What I asked Abdullah to fix, and whether he has fixed it.
+
+---
+
+## Episode 8 — Revised plan: the hub design before and after my changes
+
+### Context
+M3, `src/hub` (my area). The task asked for a plan first. The agent explored the code
+and wrote a plan, and I rejected it with changes. Only the revised plan was
+implemented (commits `3b384ba`, `98222d1`, `f67625c`, `41092d3`, `d19a8c1`).
+
+While exploring, the agent found facts that shaped the plan:
+- `simconf_read` (named in my prompt) does not exist; the function is `simconf_load`.
+- The store fault hook exists only in the test library, so the hub became
+  `hub_main()` in the library, which tests can fork.
+- glibc 2.34 declares `accept4` and `struct ucred` only under `_GNU_SOURCE`, so that
+  is defined in `src/hub/hub_net.c` alone.
+
+### What I asked
+The task prompt (excerpt):
+> I own src/hub. Plan first; wait for my approval.
+> ...
+> No data for 3x period_ms (wall clock) -> DEGRADED with one WARN, RECOVERED line
+> when data returns.
+> ...
+> Heartbeat: if GH_HEARTBEAT_FD is set, write one byte every loop (>= 1/s)
+
+My feedback on the first plan, verbatim (the reason given when I rejected it):
+> Good plan. Change these before coding:1. Staleness threshold = max(3 x period_ms, stale_min_ms), stale_min_ms default   10000, overridable by env GH_HUB_STALE_MIN_MS (tests set it low). Reason: the   "missing" fault drops 30% of climate samples; with 3 x 1 s, three misses in a row   (~2.7% per slot) would flap staleness and analysis health about every 40 s. Add a   unit test: 30% random missing at 1 s period for 2 simulated hours -> 0 stale events   with the default floor.2. Heartbeat: write the byte once per 1 s tick, not every loop iteration (supervisor   expects ~1 byte/s per the B2 review).3. accept4 EMFILE/ENFILE: stop polling the listener for 1 s (re-enable on the next   tick) so a full fd table cannot busy-loop; count it and rate-limit the WARN. Unit   or process test that it does not spin (e.g. RLIMIT_NOFILE lowered in a forked   hub_main, CPU time stays low).4. Status file: no fsync (rename is atomic for readers; status is rewritten every   second). Keep write-all + rename; document why in CONTRACT.Keep everything else. Wait for my approval of the revised plan.
+>
+> 5. In commit 5, change the "Proposed (B2), pending Awwad" markers in §1 and §2 to   "Accepted by Awwad (2026-12-14)"; leave Abdullah's wording otherwise unchanged.
+
+### What the agent did
+It edited the plan file to address each point, then asked for approval again, which I
+gave. It wrote no code before that approval.
+
+### Evidence (verbatim)
+The first plan's text for each point. These are the exact `old_string`s of the
+agent's plan edits:
+
+1. Staleness:
+```
+  `now - last_rx > 3 × period_ms` (wall clock, CLOCK_MONOTONIC). Before the first
+  record, the reference is hub start, so a sensor that never sends also goes stale.
+```
+2. Heartbeat (one byte on every loop iteration):
+```
+to the next 1 s tick, at most 1000 ms. EINTR → continue. Each iteration:
+- `loop_iterations++`
+- heartbeat byte
+- store poll / reopen check
+- On each 1 s tick (CLOCK_MONOTONIC):
+  - staleness check
+```
+3. EMFILE (logged, and the loop goes on, with the listener still polled):
+```
+EINTR, ECONNABORTED and EMFILE/ENFILE are logged and the loop goes on. The
+connection table is capped at `HUB_MAX_CONNS` = 32; past that, accept + close +
+count + rate-limited WARN.
+```
+4. Status file:
+```
+**Status file** (every second): `status.tmp` (O_CREAT|O_TRUNC|O_CLOEXEC), write-all,
+fsync, rename.
+```
+5. Contract markers: the first plan said "I do **not** change Abdullah's 'pending Awwad'
+   markers in §1/§2 ... unless you tell me to".
+
+The flap test (`test_missing_fault_does_not_flap` in `tests/test_hub_unit.c`):
+- Setup: a 1 s period, 30% of slots dropped by a fixed-seed xorshift, 7200 slots
+  (2 h), and a hub check 500 ms after each slot.
+- With the default 10 s floor it asserts 0 stale events.
+- With floor 0 (pure 3 × period) it asserts more than 0.
+
+First run:
+```
+  ok   test_health_staleness
+  ok   test_restart_alone_never_sets_ok
+    (control without floor: 124 stale events in 2 h)
+  ok   test_missing_fault_does_not_flap
+```
+That is one stale event about every 58 s without the floor, and 0 with it.
+
+**Summary of what the revised plan added** (all of it is in the approved plan text):
+1. **Staleness.**
+   - `stale_ms = max(3 × period_ms, stale_min_ms)`, with a default of 10000.
+     `GH_HUB_STALE_MIN_MS` sets it (plain decimal, 0..3600000, else exit 2), and the
+     startup line logs it.
+   - The plan states the reason (the missing fault).
+   - Unit tests: the 2 h flap test with its no-floor control, and `max()` checked
+     on both sides of the floor.
+   - The process tests set the floor to 500 ms, so the SIGSTOP staleness test runs
+     in seconds.
+2. **Heartbeat.** One byte per 1 s tick. The process test expects 4 to 7 bytes in 5 s.
+3. **EMFILE.**
+   - `accept_fd_exhausted` is counted, with a rate-limited WARN.
+   - The listener is left out of `poll()` until the next tick.
+   - New process test: a forked `hub_main` with `RLIMIT_NOFILE` lowered and 24
+     clients; hub CPU must stay under 30% of wall time.
+   - The plan named the valgrind risk in advance.
+4. **Status file.** No fsync, and the reason is documented in CONTRACT §3.
+5. **Contract.** The §1 and §2 markers change to "Accepted by Awwad (2026-12-14)",
+   and nothing else in Abdullah's wording changes.
+
+### My judgment
+[NOT RECORDED — Awwad]
+
+### What changed
+- Implemented as revised:
+  - staleness: `hub_stale_ms()` and `hub_health_*` in `src/hub/hub_health.c`, and the
+    env parsing in `src/hub/hub.c`;
+  - heartbeat: in `tick()`;
+  - EMFILE: in `accept_all()` and `tick()`;
+  - status file: `hub_status_write()` in `src/hub/hub_status.c`;
+  - contract: the "Hub process (gh_hub)" subsection in CONTRACT §3 (marked pending
+    Abdullah) and the §1/§2 markers.
+- Tests: `test_missing_fault_does_not_flap` and `test_stale_threshold`
+  (`tests/test_hub_unit.c`); `test_staleness_sigstop`, `test_heartbeat` and
+  `test_fd_exhaustion_no_spin` (`tests/test_hub.c`).
+
+---
+
+## Episode 9 — Tool-output debugging loop: a false-green gate
+
+### Context
+M3 hub, before commit 4 (`41092d3`, the process tests). Each commit has to pass
+`make clean && make && make test && make asan && make memcheck`. The agent ran this
+gate in the background. To keep the output short, it piped each make step through
+`grep`.
+
+### What I asked
+Nothing specific to this episode. The task prompt required:
+> make test / asan / memcheck, paste real output.
+
+The approved plan said, about the fd-exhaustion test: "Risk: valgrind virtualizes the
+fd limit. If the test misbehaves under memcheck, I'll stop and report rather than
+weaken it."
+
+### What the agent did
+1. Ran the commit-4 gate as a single shell line:
+   ```
+   (make clean >/dev/null && make >/dev/null 2>&1 && echo "make: OK" && make test 2>&1 | grep -E "^== build/tests/test_hub|CPU|passed$|FAIL|^== all" && make asan 2>&1 | grep -E "test_hub|CPU|^== all|FAIL|compiler|passed$" && make memcheck 2>&1 | grep -E "test_hub|CPU|^== all|FAIL|ERROR SUMMARY|passed$") > .../gate4.txt 2>&1; echo "gate rc=$?" >> .../gate4.txt
+   ```
+   The status of `make memcheck | grep ...` is grep's status, not make's. grep matched
+   lines, so the gate printed `gate rc=0` even though memcheck had failed.
+2. Read the gate output instead of trusting the rc, found the `FAIL` lines, and told
+   me the gate was a false green. It did not commit. It also checked the earlier
+   gates: they had piped the same way, but each one showed make's own
+   `== all N test binaries clean under valgrind` line. make prints that line only
+   when every binary in its loop passed.
+3. Diagnosed `stop(hub) == 99`. Exit 99 is the test's own `_exit(99)` when `setrlimit`
+   fails in the forked hub child. Without valgrind it had passed. The agent concluded
+   that valgrind refuses the call because it changed the hard limit (`{16, 16}`).
+   This conclusion is inferred from the exit code and valgrind's documented behavior.
+   No errno was printed. The fix passing under valgrind confirms it.
+4. **Fix: lower only the soft limit.** The soft limit is what makes `accept4` fail
+   with EMFILE, so the test checks the same thing as before. It was not weakened.
+5. Under valgrind, a forked hub child repeated the parent's buffered stdout. The agent
+   added `xfork()` (flush stdio before `fork()`) to `tests/test_hub.c`. It reported
+   but did not touch the same effect in Abdullah's `tests/test_sensor.c`.
+6. Re-ran the gate, first with `set -o pipefail`, then once more for the final commit
+   with every make step run on its own and its rc printed.
+
+Earlier in the same loop, before any gate, the first `test_hub` run had two failures.
+Both were bugs in the tests:
+- The test counted `"protocol error"` in hub.log and found 2 lines for one event:
+  the WARN line, plus the close line's reason. The check now matches only the WARN
+  line, `"protocol error: connection from pid"`.
+- `cpu_s()` read `/proc/<pid>/stat` with `tmp_slurp`, which uses `fseek`/`ftell`.
+  Those report size 0 for `/proc` files, so the read failed. `cpu_s()` now uses
+  `read()` until EOF.
+
+**Mutation check of the EMFILE fix.** The agent commented out
+`h->listen_enabled = 0;` in `accept_all()`, ran `test_hub`, then restored the line.
+
+### Evidence (verbatim)
+The false-green gate (`gate4.txt`, memcheck part):
+```
+== valgrind build/tests/test_hub
+  FAIL tests/test_hub.c:802: wait_hub_up()
+  FAIL tests/test_hub.c:809: nf >= 10
+  FAIL tests/test_hub.c:820: wait_log("not accepting connections until the next tick", 1000)
+  FAIL tests/test_hub.c:824: wait_status_ge("accept_fd_exhausted", 1, 15000)
+  FAIL tests/test_hub.c:825: wait_status_eq("conns_open", "0", 15000)
+  FAIL tests/test_hub.c:826: stop(hub) == 99, want 0
+    (hub CPU with a full fd table: 0.0% of wall time)
+  FAIL test_fd_exhaustion_no_spin
+  9/10 tests passed, 430/436 checks passed
+gate rc=0
+```
+The soft-limit fix (`tests/test_hub.c`, `spawn_hub_inproc`). Before:
+```
+            struct rlimit rl = {16, 16};
+            if (setrlimit(RLIMIT_NOFILE, &rl) != 0)
+```
+After:
+```
+            /* Lower only the soft limit (it is what makes accept4 fail
+             * with EMFILE). Keeping the hard limit is also what valgrind
+             * requires: it refuses any change to the hard limit. */
+            struct rlimit rl;
+            if (getrlimit(RLIMIT_NOFILE, &rl) != 0)
+                _exit(99);
+            rl.rlim_cur = 16;
+            if (setrlimit(RLIMIT_NOFILE, &rl) != 0)
+```
+`test_hub` under valgrind after the fix:
+```
+    (hub CPU with a full fd table: 0.4% of wall time)
+  ok   test_fd_exhaustion_no_spin
+  10/10 tests passed, 433/433 checks passed
+rc=0
+```
+The mutation check (listener disable removed):
+```
+  FAIL tests/test_hub.c:819: share < 0.30
+    (hub CPU with a full fd table: 99.8% of wall time)
+  FAIL test_fd_exhaustion_no_spin
+  9/10 tests passed, 420/421 checks passed
+```
+With the fix, the same test reported `0.0%` (plain and asan), and `0.2%` and `0.4%`
+under valgrind.
+
+The final gate, with each make step run on its own and its rc printed (commit `d19a8c1`):
+```
+make clean rc=0
+make rc=0
+make test rc=0
+make asan rc=0
+make memcheck rc=0
+```
+```
+== all 19 test binaries passed
+== sanitizer compiler: clang
+== all 19 asan test binaries passed
+== valgrind build/tests/test_hub
+  ...
+    (hub CPU with a full fd table: 0.2% of wall time)
+  ok   test_fd_exhaustion_no_spin
+  10/10 tests passed, 424/424 checks passed
+== all 19 test binaries clean under valgrind
+```
+
+### My judgment
+[NOT RECORDED — Awwad]
+
+### What changed
+- `tests/test_hub.c`, all in commit `41092d3`:
+  - the soft-limit-only `setrlimit`;
+  - `xfork()`;
+  - the protocol-error log check;
+  - `cpu_s()` reading with `read()`.
+- No hub product code changed because of this loop. The mutation was reverted before
+  the gate.
+- How the agent gates from now on: run each make step separately and print its own
+  rc, or use `set -o pipefail`. Never treat a grep pipeline's status as the result.
+- Not changed: the repeated stdout lines from forked children in Abdullah's
+  `tests/test_sensor.c` under valgrind (his area; harmless).
+- The raw session transcript is [NOT RECORDED] in `transcripts/` as of this entry.
