@@ -15,6 +15,7 @@
 #include "gh_common.h"
 #include "log.h"
 #include "sensors_internal.h"
+#include "simconf.h"
 
 #define READ_CHUNK 4096
 
@@ -229,7 +230,8 @@ static void process_line(struct evfile *f, struct sim *s, const char *line, size
     uint64_t no = f->st.lines; /* 1-based, already counted */
     if (no == 1 && !header_ok(line, len)) {
         f->refused = 1;
-        LOG_ERROR("%s: unsupported header \"%.60s\": whole file refused (this build reads "
+        if (!f->quiet)
+            LOG_ERROR("%s: unsupported header \"%.60s\": whole file refused (this build reads "
                   "gh-events v1)", EVFILE_NAME, line);
         return;
     }
@@ -245,13 +247,15 @@ static void process_line(struct evfile *f, struct sim *s, const char *line, size
     const char *why = NULL;
     if (evfile_parse_line(line, len, &e, &why) != 0) {
         f->st.invalid++;
-        LOG_WARN("%s line %llu invalid: %s: \"%.80s\"", EVFILE_NAME, (unsigned long long)no, why, line);
+        if (!f->quiet)
+            LOG_WARN("%s line %llu invalid: %s: \"%.80s\"", EVFILE_NAME, (unsigned long long)no, why, line);
         return;
     }
     why = sim_event_check(s, &e);
     if (why) {
         f->st.rejected++;
-        LOG_WARN("%s line %llu rejected: %s", EVFILE_NAME, (unsigned long long)no, why);
+        if (!f->quiet)
+            LOG_WARN("%s line %llu rejected: %s", EVFILE_NAME, (unsigned long long)no, why);
         return;
     }
     if (sim_add_event(s, &e) != 0) { /* cannot happen after the check above */
@@ -261,6 +265,8 @@ static void process_line(struct evfile *f, struct sim *s, const char *line, size
         return;
     }
     f->st.applied++;
+    if (f->quiet)
+        return;
     char canon[EVFILE_LINE_MAX + 2];
     int n = evfile_format_line(&e, canon, sizeof canon);
     if (n > 0)
@@ -284,7 +290,8 @@ static void feed(struct evfile *f, struct sim *s, const char *p, size_t n, doubl
                 f->skipping = 0;
                 if (!f->refused) {
                     f->st.invalid++;
-                    LOG_WARN("%s line %llu invalid: line too long (limit %d bytes)", EVFILE_NAME,
+                    if (!f->quiet)
+                        LOG_WARN("%s line %llu invalid: line too long (limit %d bytes)", EVFILE_NAME,
                              (unsigned long long)f->st.lines, EVFILE_LINE_MAX);
                 }
             } else {
@@ -427,7 +434,62 @@ static size_t write_some(int fd, const char *buf, size_t len)
     return done;
 }
 
-int evfile_append(const char *path, const struct sim_event *e)
+/* Admission (caller holds the writer lock): would every worker apply e
+ * after the current file? EVFILE_APPEND_OK, _FULL, _REJECTED or _ERROR. */
+static int admit(const char *path, const struct sim_event *e, struct evfile_admit *info)
+{
+    char conf[EVFILE_PATH_MAX + 16];
+    const char *slash = strrchr(path, '/');
+    if (slash)
+        snprintf(conf, sizeof conf, "%.*s/sim.conf", (int)(slash - path), path);
+    else
+        snprintf(conf, sizeof conf, "sim.conf");
+    struct simconf sc;
+    char err[256];
+    if (simconf_load(conf, &sc, err, sizeof err) != 0) {
+        LOG_ERROR("cannot inject into %s: %s (the run's scenario decides how many event slots "
+                  "are free)", path, err);
+        snprintf(info->reason, sizeof info->reason, "no usable sim.conf next to the events file");
+        return EVFILE_APPEND_ERROR;
+    }
+    /* Exactly what a worker builds at startup, without its per-line log. */
+    struct evfile chk;
+    struct sim tab;
+    if (evfile_init(&chk, path) != 0)
+        return EVFILE_APPEND_ERROR;
+    chk.quiet = 1;
+    if (evfile_load_sim(&chk, &tab, sc.scenario, sc.seed) != 0) {
+        LOG_ERROR("cannot inject into %s: could not read it completely", path);
+        snprintf(info->reason, sizeof info->reason, "events file could not be read");
+        return EVFILE_APPEND_ERROR;
+    }
+    if (chk.refused) {
+        LOG_ERROR("cannot inject into %s: its header is not gh-events v1, so the workers "
+                  "refuse the whole file", path);
+        snprintf(info->reason, sizeof info->reason, "events file header is not gh-events v1");
+        return EVFILE_APPEND_ERROR;
+    }
+    const struct sim_event *ev;
+    info->used = sim_events(&tab, &ev);
+    info->builtin = info->used >= chk.st.applied ? info->used - (size_t)chk.st.applied : 0;
+    info->capacity = SIM_MAX_EVENTS;
+    if (info->used >= SIM_MAX_EVENTS) {
+        snprintf(info->reason, sizeof info->reason,
+                 "event table full: %zu of %d slots used (%zu by scenario %s)", info->used,
+                 SIM_MAX_EVENTS, info->builtin, sc.scenario);
+        LOG_ERROR("event NOT injected into %s: %s", path, info->reason);
+        return EVFILE_APPEND_FULL;
+    }
+    const char *why = sim_event_check(&tab, e);
+    if (why) {
+        snprintf(info->reason, sizeof info->reason, "%s", why);
+        LOG_ERROR("event NOT injected into %s: the workers would reject it: %s", path, why);
+        return EVFILE_APPEND_REJECTED;
+    }
+    return EVFILE_APPEND_OK;
+}
+
+static int append_line(const char *path, const struct sim_event *e, struct evfile_admit *info)
 {
     /* room for the torn-line marker + '\n' in front of the line */
     char out[sizeof EVFILE_TORN_MARK + EVFILE_LINE_MAX + 2];
@@ -439,11 +501,18 @@ int evfile_append(const char *path, const struct sim_event *e)
         return -1;
     }
     char what[EVFILE_PATH_MAX + 32];
-    /* O_RDWR: the last byte is read back to detect a torn line. */
-    int fd = open(path, O_RDWR | O_APPEND | O_CREAT | O_CLOEXEC, 0644);
+    /* O_RDWR: the last byte is read back to detect a torn line. No O_CREAT:
+     * the supervisor creates the file with its header (evfile_create); a
+     * file created here would lack it, and a typo'd run directory would
+     * "succeed" with nobody reading. */
+    int fd = open(path, O_RDWR | O_APPEND | O_CLOEXEC);
     if (fd < 0) {
+        int err = errno;
         snprintf(what, sizeof what, "open(%s)", path);
         log_errno(what);
+        if (err == ENOENT)
+            LOG_ERROR("%s does not exist: events are injected only into a run whose supervisor "
+                      "created it", path);
         return -1;
     }
     int rc = 0;
@@ -458,6 +527,11 @@ int evfile_append(const char *path, const struct sim_event *e)
         log_errno(what);
         rc = -1;
         goto out;
+    }
+    if (info) {
+        rc = admit(path, e, info);
+        if (rc != EVFILE_APPEND_OK)
+            goto out;
     }
     struct stat sb;
     if (fstat(fd, &sb) != 0) {
@@ -520,9 +594,29 @@ out:
     if (close(fd) != 0) { /* also releases the lock */
         snprintf(what, sizeof what, "close(%s)", path);
         log_errno(what);
-        rc = -1;
+        if (rc == 0)
+            rc = -1;
     }
     return rc;
+}
+
+int evfile_append_checked(const char *path, const struct sim_event *e, struct evfile_admit *info)
+{
+    struct evfile_admit local;
+    if (!info)
+        info = &local;
+    memset(info, 0, sizeof *info);
+    return append_line(path, e, info);
+}
+
+int evfile_append(const char *path, const struct sim_event *e)
+{
+    return evfile_append_checked(path, e, NULL);
+}
+
+int evfile_append_raw(const char *path, const struct sim_event *e)
+{
+    return append_line(path, e, NULL);
 }
 
 int evfile_create(const char *path)

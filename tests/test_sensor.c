@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #ifdef __linux__
@@ -1460,6 +1461,125 @@ static void test_proc_events_rewritten_while_running(void)
     tmp_rm_rf(g_dir);
 }
 
+/* ---- Awwad's B2 review findings (worker side) ---- */
+
+/* GH_HEARTBEAT_FD must be the write end of a pipe at fd >= 3. A standard
+ * stream (0-2) and a FIFO opened O_RDWR (it never reports EPIPE, so a dead
+ * supervisor would go unnoticed) are configuration errors (exit 2). */
+static void test_proc_heartbeat_fd_strict(void)
+{
+    fresh_dir("sens_hbstrict");
+    write_conf_now("normal", 600, 200);
+    CHECK_EQ_INT(wait_exit(spawn(g_dir, "LIGHT", STDOUT_FILENO, 0), 3000), SENSOR_EXIT_CONFIG);
+    CHECK(log_has("sensor-light.log", "is a standard stream"));
+    CHECK_EQ_INT(wait_exit(spawn(g_dir, "LIGHT", STDERR_FILENO, 0), 3000), SENSOR_EXIT_CONFIG);
+    char fifo[600];
+    snprintf(fifo, sizeof fifo, "%s/hb.fifo", g_dir);
+    CHECK_EQ_INT(mkfifo(fifo, 0600), 0);
+    int fd = open(fifo, O_RDWR | O_NONBLOCK);
+    CHECK(fd >= 3);
+    CHECK_EQ_INT(wait_exit(spawn(g_dir, "LIGHT", fd, 0), 3000), SENSOR_EXIT_CONFIG);
+    CHECK(log_has("sensor-light.log", "open read-write"));
+    close(fd);
+    tmp_rm_rf(g_dir);
+}
+
+/* A sim.conf that exists but cannot be read is a runtime failure (exit 1:
+ * the supervisor restarts with backoff), not a configuration error (exit
+ * 2: never restarted in a loop). The worker runs with a descriptor limit
+ * that lets its log file open (fd 3) but not sim.conf (EMFILE); this works
+ * as root too, unlike chmod 000. A missing sim.conf stays exit 2
+ * (test_proc_invalid_configs). */
+static void test_proc_unreadable_simconf_is_exit_1(void)
+{
+    fresh_dir("sens_unread");
+    write_conf_now("normal", 600, 200);
+    pid_t pid = fork();
+    if (pid == 0) {
+        for (int fd = 3; fd < 256; fd++)
+            close(fd);
+        setenv("GH_RUN_DIR", g_dir, 1);
+        unsetenv("GH_HEARTBEAT_FD");
+        log_set_stderr(0);
+        struct rlimit rl;
+        if (getrlimit(RLIMIT_NOFILE, &rl) != 0)
+            _exit(90);
+        rl.rlim_cur = 4; /* soft limit only: fds 0-2 + the log file */
+        if (setrlimit(RLIMIT_NOFILE, &rl) != 0)
+            _exit(91);
+        char *argv[] = {"gh_sensor", "SOIL", NULL};
+        _exit(sensor_main(2, argv));
+    }
+    CHECK_EQ_INT(wait_exit(pid, 3000), SENSOR_EXIT_FAILURE);
+    CHECK(log_has("sensor-soil.log", "runtime failure, not a configuration error"));
+    tmp_rm_rf(g_dir);
+}
+
+/* An events.txt whose header names another format version would make the
+ * worker ignore every injected event. At startup and after a rewrite
+ * while running, the worker stops with exit 2 instead. */
+static void test_proc_bad_events_header_is_exit_2(void)
+{
+    fresh_dir("sens_badhdr");
+    write_conf_now("normal", 600, 200);
+    events_put("# gh-events v2: from the future\nunplug SOIL 1 2 0 0\n");
+    CHECK_EQ_INT(wait_exit(spawn(g_dir, "SOIL", -1, 0), 3000), SENSOR_EXIT_CONFIG);
+    /* refused at startup, before the first sample (not on the first tick) */
+    CHECK(log_has("sensor-soil.log", "header is not gh-events v1 (whole file refused)"));
+    CHECK_EQ_INT(count_log("sensor-soil.log", "UNKNOWN until"), 0);
+    tmp_rm_rf(g_dir);
+
+    fresh_dir("sens_badhdr_run");
+    struct hubstub h;
+    hub_open(&h, g_dir);
+    write_conf_now("normal", 600, 200);
+    events_put(EVFILE_HEADER);
+    pid_t pid = spawn(g_dir, "SOIL", -1, 0);
+    struct gh_msg m;
+    CHECK(hub_recv(&h, &m, 3000) == 1); /* running */
+    char tmp[600], path[600];
+    snprintf(tmp, sizeof tmp, "%s/events.new", g_dir);
+    snprintf(path, sizeof path, "%s/%s", g_dir, EVFILE_NAME);
+    const char *v2 = "# gh-events v2\n";
+    tmp_write_file(tmp, (const unsigned char *)v2, strlen(v2));
+    CHECK_EQ_INT(rename(tmp, path), 0);
+    CHECK_EQ_INT(wait_exit(pid, 5000), SENSOR_EXIT_CONFIG);
+    CHECK(log_has("sensor-soil.log", "stopping (exit 2)"));
+    hub_close(&h);
+    tmp_rm_rf(g_dir);
+}
+
+/* The event table at capacity survives worker restarts: injection fills
+ * it to exactly SIM_MAX_EVENTS (scenario "recovery" has 3 built-in, so 13
+ * injected), the next injection is refused, and two successive worker
+ * processes (a restart) each apply the same 13 lines and reject none. */
+static void test_proc_restart_with_full_event_table(void)
+{
+    fresh_dir("sens_fullev");
+    write_conf_now("recovery", 600, 200);
+    char path[600];
+    snprintf(path, sizeof path, "%s/%s", g_dir, EVFILE_NAME);
+    CHECK_EQ_INT(evfile_create(path), 0);
+    const int room = SIM_MAX_EVENTS - 3;
+    for (int i = 0; i <= room; i++) {
+        struct sim_event e = {SIM_EV_UNPLUG, GH_SENSOR_LIGHT, 300000.0 + 1000.0 * i,
+                              300100.0 + 1000.0 * i, 0.0, 0.0};
+        CHECK_EQ_INT(evfile_append(path, &e), i < room ? EVFILE_APPEND_OK : EVFILE_APPEND_FULL);
+    }
+    for (int run = 0; run < 2; run++) {
+        pid_t pid = spawn(g_dir, "LIGHT", -1, 0);
+        sleep_ms(400);
+        kill(pid, SIGTERM);
+        CHECK_EQ_INT(wait_exit(pid, 3000), 0);
+    }
+    CHECK_EQ_INT(count_log("sensor-light.log", " applied: unplug LIGHT"), 2 * room);
+    CHECK_EQ_INT(count_log("sensor-light.log", " rejected:"), 0); /* no "line N rejected: ..." */
+    char summary[80];
+    snprintf(summary, sizeof summary, "(events.txt: %d applied, 0 invalid, 0 rejected)", room);
+    CHECK_EQ_INT(count_log("sensor-light.log", summary), 2); /* both processes */
+    tmp_rm_rf(g_dir);
+}
+
 int main(int argc, char **argv)
 {
     (void)argc;
@@ -1497,5 +1617,9 @@ int main(int argc, char **argv)
     RUN(test_proc_stop_during_startup);
     RUN(test_proc_sensor_name_exact);
     RUN(test_proc_events_rewritten_while_running);
+    RUN(test_proc_heartbeat_fd_strict);
+    RUN(test_proc_unreadable_simconf_is_exit_1);
+    RUN(test_proc_bad_events_header_is_exit_2);
+    RUN(test_proc_restart_with_full_event_table);
     return TEST_REPORT();
 }

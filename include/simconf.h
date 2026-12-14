@@ -80,8 +80,15 @@ const char *simconf_check(const struct simconf *c);
  * number) is written to err, and *out is untouched. */
 int simconf_parse(const char *text, size_t len, struct simconf *out, char *err, size_t errcap);
 
-/* Read and parse a file (at most SIMCONF_MAX_BYTES). 0 or -1 (reason in err;
- * system call failures are also logged with log_errno). */
+/* simconf_load failures. A worker exits 2 (configuration error, not
+ * restarted in a loop) for SIMCONF_LOAD_CONFIG and 1 (runtime failure,
+ * restarted with backoff) for SIMCONF_LOAD_IO. */
+#define SIMCONF_LOAD_CONFIG (-1) /* missing, not a regular file, too large, bad content */
+#define SIMCONF_LOAD_IO (-2)     /* exists but could not be read (EACCES, EMFILE, EIO...) */
+
+/* Read and parse a file (at most SIMCONF_MAX_BYTES). 0, SIMCONF_LOAD_CONFIG
+ * or SIMCONF_LOAD_IO (reason in err; system call failures are also logged
+ * with log_errno). */
 int simconf_load(const char *path, struct simconf *out, char *err, size_t errcap);
 
 /* Write *c in the format above. Returns the length (excluding the NUL), or

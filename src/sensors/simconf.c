@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "log.h"
@@ -304,7 +305,27 @@ int simconf_load(const char *path, struct simconf *out, char *err, size_t errcap
         snprintf(what, sizeof what, "open(%s)", path);
         log_errno(what);
         snprintf(err, errcap, "cannot open %s: %s", path, strerror(e));
-        return -1;
+        /* Missing is a configuration error; anything else (EACCES, EMFILE,
+         * EIO...) may pass, so the caller may retry. */
+        return (e == ENOENT || e == ENOTDIR || e == ENAMETOOLONG || e == ELOOP)
+                   ? SIMCONF_LOAD_CONFIG
+                   : SIMCONF_LOAD_IO;
+    }
+    struct stat sb;
+    if (fstat(fd, &sb) != 0) {
+        int e = errno;
+        snprintf(what, sizeof what, "fstat(%s)", path);
+        log_errno(what);
+        snprintf(err, errcap, "cannot stat %s: %s", path, strerror(e));
+        if (close(fd) != 0)
+            log_errno("close(sim.conf)");
+        return SIMCONF_LOAD_IO;
+    }
+    if (!S_ISREG(sb.st_mode)) {
+        snprintf(err, errcap, "%s is not a regular file", path);
+        if (close(fd) != 0)
+            log_errno("close(sim.conf)");
+        return SIMCONF_LOAD_CONFIG;
     }
     char buf[SIMCONF_MAX_BYTES + 1];
     size_t got = 0;
@@ -330,7 +351,7 @@ int simconf_load(const char *path, struct simconf *out, char *err, size_t errcap
         log_errno(what);
     }
     if (rc != 0)
-        return -1;
+        return SIMCONF_LOAD_IO;
     if (got > SIMCONF_MAX_BYTES) {
         snprintf(err, errcap, "%s too large (limit %u bytes)", path, SIMCONF_MAX_BYTES);
         return -1;

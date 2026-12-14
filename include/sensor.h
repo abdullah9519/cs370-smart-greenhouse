@@ -83,6 +83,7 @@ enum sensor_exit {
 /* sensor_tick results below zero */
 #define SENSOR_TICK_DONE (-1) /* simulated timeline exhausted                */
 #define SENSOR_TICK_STOP (-2) /* supervisor is gone (EPIPE or parent changed) */
+#define SENSOR_TICK_CONFIG (-3) /* events.txt header refused: exit 2      */
 
 struct sensor_cfg {
     enum gh_sensor sensor;

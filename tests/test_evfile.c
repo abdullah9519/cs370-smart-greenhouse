@@ -18,16 +18,33 @@
 #include "msg.h"
 #include "runner.h"
 #include "sim.h"
+#include "simconf.h"
 #include "tmpdir.h"
 
 static char g_dir[256];
 static char g_path[512];
+
+/* sim.conf next to events.txt, as in a run directory: the checked
+ * evfile_append reads the scenario (built-in events) from it. */
+static void write_conf(const char *scenario, uint64_t seed)
+{
+    struct simconf c;
+    simconf_defaults(&c);
+    snprintf(c.scenario, sizeof c.scenario, "%s", scenario);
+    c.seed = seed;
+    c.epoch_mono_ns = 1000000000ull;
+    c.epoch_real_ns = 1765530000000000000ull;
+    char path[600];
+    snprintf(path, sizeof path, "%s/sim.conf", g_dir);
+    CHECK_EQ_INT(simconf_write_atomic(path, &c), 0);
+}
 
 static void fresh_dir(const char *tag)
 {
     if (tmp_make(g_dir, sizeof g_dir, tag) != 0)
         exit(1);
     snprintf(g_path, sizeof g_path, "%s/%s", g_dir, EVFILE_NAME);
+    write_conf("normal", 1); /* the scenario the readers below use */
 }
 
 static void put(const char *text)
@@ -462,7 +479,12 @@ static void test_create_and_append(void)
 {
     fresh_dir("ev_create");
     struct sim_event u = {SIM_EV_UNPLUG, GH_SENSOR_SOIL, 72000.0, 72600.0, 0.0, 0.0};
-    CHECK_EQ_INT(evfile_append(g_path, &u), 0); /* creates the file */
+    /* Injection never creates the file (it would lack its header, and a
+     * mistyped run directory would "succeed" with no worker reading). */
+    CHECK_EQ_INT(evfile_append(g_path, &u), EVFILE_APPEND_ERROR);
+    CHECK_EQ_INT(evfile_append_raw(g_path, &u), EVFILE_APPEND_ERROR);
+    struct stat nsb;
+    CHECK(stat(g_path, &nsb) != 0 && errno == ENOENT);
     CHECK_EQ_INT(evfile_create(g_path), 0);     /* new run: header only */
     CHECK_EQ_INT(evfile_append(g_path, &u), 0);
     struct sim_event h = {SIM_EV_HEAT, SIM_TARGET_NONE, 118800.0, 154800.0, 10.0, 0.0};
@@ -606,10 +628,13 @@ static void test_append_waits_for_writer_lock(void)
 }
 
 /* A writer process appends while a reader polls: every line is read exactly
- * once, whole, in order. */
+ * once, whole, in order. The writer uses evfile_append_raw (no admission
+ * check), so 200 lines reach the file and the reader's own capacity
+ * rejection is exercised too. */
 static void test_concurrent_appends(void)
 {
     fresh_dir("ev_conc");
+    CHECK_EQ_INT(evfile_create(g_path), 0);
     enum { N = 200 };
     pid_t pid = fork();
     if (pid < 0) {
@@ -620,7 +645,7 @@ static void test_concurrent_appends(void)
     if (pid == 0) {
         for (int i = 0; i < N; i++) {
             struct sim_event e = {SIM_EV_SPIKE, GH_SENSOR_CLIMATE, 1000.0 * i, 1000.0 * i + 500.0, 2.5, 0.1};
-            if (evfile_append(g_path, &e) != 0)
+            if (evfile_append_raw(g_path, &e) != 0)
                 _exit(1);
             if (i % 20 == 0)
                 usleep(1000);
@@ -642,7 +667,7 @@ static void test_concurrent_appends(void)
     }
     evfile_poll(&f, &s, -1);
     CHECK(done && WIFEXITED(status) && WEXITSTATUS(status) == 0);
-    CHECK(f.st.lines == N);
+    CHECK(f.st.lines == N + 1); /* + the header */
     CHECK(f.st.invalid == 0);
     CHECK(f.st.applied + f.st.rejected == N);
     CHECK(f.st.applied == SIM_MAX_EVENTS);
@@ -651,6 +676,167 @@ static void test_concurrent_appends(void)
     evfile_init(&g, g_path);
     evfile_load_sim(&g, &want, "normal", 1);
     CHECK(same_tables(&s, &want));
+    tmp_rm_rf(g_dir);
+}
+
+/* ---- injection admission (Awwad's B2 finding: the 16-event cap) ---- */
+
+/* An event no other one overlaps: an unplug of LIGHT in slot i, far past
+ * every built-in scenario event. */
+static struct sim_event slot_event(int i)
+{
+    struct sim_event e = {SIM_EV_UNPLUG, GH_SENSOR_LIGHT, 300000.0 + 1000.0 * i,
+                          300000.0 + 1000.0 * i + 100.0, 0.0, 0.0};
+    return e;
+}
+
+static off_t file_size(const char *path)
+{
+    struct stat sb;
+    return stat(path, &sb) == 0 ? sb.st_size : -1;
+}
+
+/* Built-in + accepted injected events = SIM_MAX_EVENTS exactly: the event
+ * that fills the last slot is accepted, the next one is refused with
+ * EVFILE_APPEND_FULL and nothing is written. Checked for scenarios with 0,
+ * 1 and 3 built-in events. A restarted worker (a fresh reader) then builds
+ * the same full table with no rejected line. */
+static void test_append_capacity_boundary(void)
+{
+    static const struct {
+        const char *scenario;
+        size_t builtin;
+    } sc[] = {{"normal", 0}, {"spike", 1}, {"recovery", 3}};
+    for (size_t k = 0; k < sizeof sc / sizeof sc[0]; k++) {
+        fresh_dir("ev_capb");
+        write_conf(sc[k].scenario, 7);
+        CHECK_EQ_INT(evfile_create(g_path), 0);
+        size_t room = SIM_MAX_EVENTS - sc[k].builtin;
+        struct evfile_admit info;
+        for (size_t i = 0; i < room; i++) {
+            struct sim_event e = slot_event((int)i);
+            CHECK_EQ_INT(evfile_append_checked(g_path, &e, &info), EVFILE_APPEND_OK);
+            CHECK(info.used == sc[k].builtin + i && info.builtin == sc[k].builtin);
+            CHECK(info.capacity == SIM_MAX_EVENTS && info.reason[0] == '\0');
+        }
+        /* the 16th event (i = room - 1) was the last accepted one above */
+        off_t full = file_size(g_path);
+        struct sim_event e17 = slot_event((int)room);
+        CHECK_EQ_INT(evfile_append_checked(g_path, &e17, &info), EVFILE_APPEND_FULL);
+        CHECK(info.used == SIM_MAX_EVENTS && info.builtin == sc[k].builtin);
+        CHECK(strstr(info.reason, "event table full") != NULL);
+        CHECK_EQ_INT(evfile_append(g_path, &e17), EVFILE_APPEND_FULL); /* 18th try: same */
+        CHECK(file_size(g_path) == full);                              /* nothing written */
+
+        struct evfile f;
+        struct sim s;
+        evfile_init(&f, g_path);
+        CHECK_EQ_INT(evfile_load_sim(&f, &s, sc[k].scenario, 7), 0);
+        const struct sim_event *ev;
+        CHECK_EQ_INT((int)sim_events(&s, &ev), SIM_MAX_EVENTS);
+        CHECK(f.st.applied == room && f.st.rejected == 0 && f.st.invalid == 0);
+        struct sim_event last = slot_event((int)room - 1);
+        CHECK(same_event(&ev[SIM_MAX_EVENTS - 1], &last));
+        tmp_rm_rf(g_dir);
+    }
+}
+
+/* Any other refusal is reported too, with the workers' reason, and
+ * nothing is written: an overlapping fault on the same sensor. */
+static void test_append_rejected_reason(void)
+{
+    fresh_dir("ev_rej");
+    CHECK_EQ_INT(evfile_create(g_path), 0);
+    struct sim_event a = {SIM_EV_UNPLUG, GH_SENSOR_SOIL, 3600.0, 7200.0, 0.0, 0.0};
+    struct sim_event b = {SIM_EV_STUCK, GH_SENSOR_SOIL, 5000.0, 9000.0, 0.0, 0.0};
+    CHECK_EQ_INT(evfile_append(g_path, &a), 0);
+    off_t size = file_size(g_path);
+    struct evfile_admit info;
+    CHECK_EQ_INT(evfile_append_checked(g_path, &b, &info), EVFILE_APPEND_REJECTED);
+    CHECK(strstr(info.reason, "overlap") != NULL);
+    CHECK(info.used == 1);
+    CHECK(file_size(g_path) == size);
+    tmp_rm_rf(g_dir);
+}
+
+/* Injection needs a run: the events file, a usable sim.conf, and a header
+ * the workers accept. Each missing piece is EVFILE_APPEND_ERROR with no
+ * byte written. */
+static void test_append_requires_run_files(void)
+{
+    struct sim_event u = slot_event(0);
+    fresh_dir("ev_req");
+    CHECK_EQ_INT(evfile_append(g_path, &u), EVFILE_APPEND_ERROR); /* no events.txt */
+    CHECK(file_size(g_path) == -1);
+    CHECK_EQ_INT(evfile_create(g_path), 0);
+    char conf[600];
+    snprintf(conf, sizeof conf, "%s/sim.conf", g_dir);
+    CHECK_EQ_INT(unlink(conf), 0);
+    off_t size = file_size(g_path);
+    struct evfile_admit info;
+    CHECK_EQ_INT(evfile_append_checked(g_path, &u, &info), EVFILE_APPEND_ERROR); /* no sim.conf */
+    CHECK(strstr(info.reason, "sim.conf") != NULL);
+    CHECK(file_size(g_path) == size);
+    tmp_rm_rf(g_dir);
+
+    fresh_dir("ev_req_hdr");
+    put("# gh-events v2: from the future\n");
+    size = file_size(g_path);
+    CHECK_EQ_INT(evfile_append_checked(g_path, &u, &info), EVFILE_APPEND_ERROR);
+    CHECK(strstr(info.reason, "header") != NULL);
+    CHECK(file_size(g_path) == size);
+    tmp_rm_rf(g_dir);
+}
+
+/* Several injectors at once can never overfill the table together: the
+ * check and the write are one step under the writer lock. 8 processes try
+ * 4 events each (32 attempts, all distinct and valid): exactly
+ * SIM_MAX_EVENTS succeed, every other attempt gets EVFILE_APPEND_FULL, and
+ * the file holds exactly the accepted lines. */
+static void test_concurrent_checked_appends(void)
+{
+    enum { PROCS = 8, EACH = 4 };
+    fresh_dir("ev_cconc");
+    CHECK_EQ_INT(evfile_create(g_path), 0);
+    pid_t pids[PROCS];
+    for (int p = 0; p < PROCS; p++) {
+        pids[p] = fork();
+        if (pids[p] < 0) {
+            perror("fork");
+            CHECK(0);
+            return;
+        }
+        if (pids[p] == 0) {
+            int ok = 0, full = 0;
+            for (int i = 0; i < EACH; i++) {
+                struct sim_event e = slot_event(p * EACH + i);
+                int rc = evfile_append(g_path, &e);
+                if (rc == EVFILE_APPEND_OK)
+                    ok++;
+                else if (rc == EVFILE_APPEND_FULL)
+                    full++;
+                else
+                    _exit(99); /* anything else is a failure */
+            }
+            _exit(ok * 10 + full);
+        }
+    }
+    int ok = 0, full = 0;
+    for (int p = 0; p < PROCS; p++) {
+        int status = 0;
+        CHECK_EQ_INT((int)waitpid(pids[p], &status, 0), (int)pids[p]);
+        CHECK(WIFEXITED(status) && WEXITSTATUS(status) != 99);
+        ok += WEXITSTATUS(status) / 10;
+        full += WEXITSTATUS(status) % 10;
+    }
+    CHECK_EQ_INT(ok, SIM_MAX_EVENTS);
+    CHECK_EQ_INT(full, PROCS * EACH - SIM_MAX_EVENTS);
+    struct evfile f;
+    struct sim s;
+    evfile_init(&f, g_path);
+    CHECK_EQ_INT(evfile_load_sim(&f, &s, "normal", 1), 0);
+    CHECK(f.st.lines == 1 + SIM_MAX_EVENTS); /* header + accepted lines only */
+    CHECK(f.st.applied == SIM_MAX_EVENTS && f.st.rejected == 0 && f.st.invalid == 0);
     tmp_rm_rf(g_dir);
 }
 
@@ -675,5 +861,9 @@ int main(void)
     RUN(test_hex_and_special_numbers_invalid);
     RUN(test_append_waits_for_writer_lock);
     RUN(test_concurrent_appends);
+    RUN(test_append_capacity_boundary);
+    RUN(test_append_rejected_reason);
+    RUN(test_append_requires_run_files);
+    RUN(test_concurrent_checked_appends);
     return TEST_REPORT();
 }

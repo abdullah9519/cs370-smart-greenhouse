@@ -1,9 +1,8 @@
 /* evfile.h - the shared, append-only events file $GH_RUN_DIR/events.txt.
  * Owner: Abdullah (src/sensors). Plan: B2. Contract: docs/CONTRACT.md §3.
  *
- * Format (proposed by Awwad in a text message, documented at his request;
- * not yet reviewed by him in the repository, see docs/CONTRACT.md §3), one
- * event per line, whitespace-separated:
+ * Format (Awwad's proposal; status in docs/CONTRACT.md §3), one event per
+ * line, whitespace-separated:
  *
  *   # gh-events v1: type target start_s end_s mag prob
  *   heat none 118800 154800 10 0
@@ -16,7 +15,7 @@
  *   start_s, end_s  elapsed SIMULATED seconds since sim t = 0, [start, end)
  *   mag, prob       as in struct sim_event (see sim.h)
  *
- * Rules (added in B2, proposed, pending Awwad; each worker's event table
+ * Rules (added in B2, revised after Awwad's B2 review; each worker's event table
  * must be a pure function of the scenario
  * and the file's content, so the three workers and any restarted worker
  * always agree):
@@ -28,12 +27,14 @@
  *   - A line without its '\n' yet is incomplete and waits for the rest.
  *   - Blank lines and lines starting with '#' are ignored. If line 1 starts
  *     with "# gh-events v", it must say v1; otherwise the whole file is
- *     refused.
+ *     refused (f->refused; a worker then stops with exit 2).
  *   - A line that does not parse, or is longer than EVFILE_LINE_MAX bytes, is
  *     INVALID: logged (WARN) and skipped.
  *   - A line that parses but that sim_event_check refuses (table full,
  *     overlapping fault, heat headroom, ranges) is REJECTED: logged with the
- *     reason and skipped. Every worker rejects the same lines.
+ *     reason and skipped. Every worker rejects the same lines. The
+ *     supported writer (evfile_append) refuses such an event up front and
+ *     tells the caller, so with it a rejected line never reaches the file.
  *   - An event that starts before the current simulated time is still
  *     applied (WARN "retroactive"): deciding by "now" would make workers
  *     disagree. Refusing such events is the CLI's job.
@@ -83,6 +84,7 @@ struct evfile {
     size_t line_len;           /* bytes of the current, incomplete line          */
     int skipping;              /* inside an overlong line: drop bytes until '\n' */
     int refused;               /* header names an unsupported version            */
+    int quiet;                 /* 1: no per-line INFO/WARN (admission replay)    */
     int last_err;              /* errno last logged (repeat errors not re-logged) */
     struct evfile_stats st;
 };
@@ -118,9 +120,53 @@ int evfile_parse_line(const char *line, size_t len, struct sim_event *out, const
  * bit. Returns the length, or -1 (bad type/target, or buf too small). */
 int evfile_format_line(const struct sim_event *e, char *buf, size_t cap);
 
-/* Append the canonical line for e on an O_APPEND descriptor, then fsync.
- * Creates the file if needed. This is how the CLI (B4) injects events; it is
- * the ONLY supported writer during a run (no `echo >>`). 0 or -1 (logged).
+/* evfile_append results. */
+enum {
+    EVFILE_APPEND_OK = 0,
+    EVFILE_APPEND_ERROR = -1,    /* I/O, missing file, sim.conf, bad header, bad args */
+    EVFILE_APPEND_FULL = -2,     /* the workers' event table is full: not written   */
+    EVFILE_APPEND_REJECTED = -3  /* sim_event_check refuses it (overlap, heat, ...)  */
+};
+
+/* What evfile_append_checked saw (for the CLI's message). Counts are for
+ * the event table every worker builds from (scenario, file contents). */
+struct evfile_admit {
+    size_t used;       /* events in the table before this one               */
+    size_t builtin;    /* ... of which the scenario's own                    */
+    size_t capacity;   /* SIM_MAX_EVENTS                                     */
+    char reason[128];  /* why it was refused, "" if accepted                 */
+};
+
+/* Inject one event: the way the CLI (B4) adds events during a run, and the
+ * ONLY supported writer (no `echo >>`).
+ * Admission: under the writer lock, rebuild the event table exactly as a
+ * worker does (sim.conf's scenario and seed, from the sim.conf next to
+ * path, then every line of the file), and run sim_event_check on e:
+ *   - table full (scenario events + accepted injected events =
+ *     SIM_MAX_EVENTS): EVFILE_APPEND_FULL, nothing written;
+ *   - any other refusal (overlapping fault, heat headroom, range):
+ *     EVFILE_APPEND_REJECTED, nothing written;
+ *   - otherwise the line is appended as below and 0 is returned, so every
+ *     worker (and any restarted worker) will apply it.
+ * Because the check and the write happen under one flock, concurrent
+ * injectors can never overfill the table together.
+ * The file must exist (the supervisor creates it with evfile_create): a
+ * missing file is EVFILE_APPEND_ERROR, never silently created without its
+ * header. Also EVFILE_APPEND_ERROR: missing or invalid sim.conf, a header
+ * the workers refuse, read/write errors. Every failure is logged; info
+ * (may be NULL) gets the counts and the reason. */
+int evfile_append_checked(const char *path, const struct sim_event *e, struct evfile_admit *info);
+
+/* evfile_append_checked(path, e, NULL). */
+int evfile_append(const char *path, const struct sim_event *e);
+
+/* Append without the admission check (no sim.conf needed): the line may
+ * be one the workers reject. For tests of the reader's rejection paths and
+ * of the locking below; not for injecting events. The file must exist.
+ * 0 or EVFILE_APPEND_ERROR.
+ *
+ * Writing, for both: the canonical line goes on an O_APPEND descriptor,
+ * then fsync. 0 or -1 (logged).
  *   - Writers hold flock(LOCK_EX) for the whole append, so concurrent CLI
  *     processes never interleave, even if a line needs several write()s.
  *   - Short and interrupted writes are completed (EINTR is retried).
@@ -130,7 +176,7 @@ int evfile_format_line(const struct sim_event *e, char *buf, size_t cap);
  *   - If our own write fails midway (disk full), the fragment is marked
  *     at once if possible, else by the next append; -1 is returned and the
  *     event must be appended again. Readers never apply a partial line. */
-int evfile_append(const char *path, const struct sim_event *e);
+int evfile_append_raw(const char *path, const struct sim_event *e);
 
 /* Start a new, empty events file containing only EVFILE_HEADER (atomic
  * replace: tmp + fsync + rename). For the supervisor at the start of a new

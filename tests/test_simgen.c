@@ -1220,7 +1220,10 @@ static void test_run_dir_mode(void)
     struct sim_event e2 = {SIM_EV_STUCK, GH_SENSOR_LIGHT, 5000, 9000, 0, 0}; /* overlaps e1 */
     CHECK_EQ_INT(evfile_append(ev, &e1), 0);
     CHECK_EQ_INT(tmp_append_file(ev, (const unsigned char *)"bogus line here\n", 16), 0);
-    CHECK_EQ_INT(evfile_append(ev, &e2), 0);
+    /* e2 must reach the file (the reader's rejection is under test), so it
+     * bypasses evfile_append's admission check, which would refuse it. */
+    CHECK_EQ_INT(evfile_append(ev, &e2), EVFILE_APPEND_REJECTED);
+    CHECK_EQ_INT(evfile_append_raw(ev, &e2), 0);
 
     struct simgen_cfg c;
     simgen_defaults(&c);

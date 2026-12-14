@@ -79,6 +79,10 @@ int sensor_open(struct sensor *s, const struct sensor_cfg *cfg, char *err, size_
         snprintf(err, errcap, "cannot build the simulator for scenario %s", cfg->conf.scenario);
         return -1;
     }
+    if (s->ev.refused) {
+        snprintf(err, errcap, "%s header is not gh-events v1 (whole file refused)", EVFILE_NAME);
+        return -1;
+    }
     s->next_hb_ns = 0; /* heartbeat on the first tick */
     return 0;
 }
@@ -382,6 +386,14 @@ int64_t sensor_tick(struct sensor *s, uint64_t mono, uint64_t real)
             LOG_WARN("simulator rebuilt from scratch after events.txt rewrite: %llu event(s) "
                      "applied", (unsigned long long)s->ev.st.applied);
     }
+    if (s->ev.refused) {
+        /* The header names another format version (logged by evfile). Its
+         * events would be ignored, so injected faults would silently not
+         * happen: stop as a configuration error instead. */
+        LOG_ERROR("configuration error: %s header is not gh-events v1; stopping (exit 2)",
+                  EVFILE_NAME);
+        return SENSOR_TICK_CONFIG;
+    }
 
     if (!s->started) {
         s->started = 1;
@@ -466,6 +478,8 @@ int sensor_run(struct sensor *s, volatile sig_atomic_t *stop)
             return SENSOR_EXIT_SIM_DONE;
         if (next == SENSOR_TICK_STOP)
             return SENSOR_EXIT_OK;
+        if (next == SENSOR_TICK_CONFIG)
+            return SENSOR_EXIT_CONFIG;
         if (*stop)
             break;
         if (now_ns(CLOCK_MONOTONIC, &mono) != 0)
@@ -497,8 +511,12 @@ static void on_signal(int sig)
     g_stop = 1;
 }
 
-/* GH_HEARTBEAT_FD: absent -> -1; valid open pipe -> fd (made non-blocking
- * and close-on-exec); anything else -> -2 with a reason. */
+/* GH_HEARTBEAT_FD: absent -> -1; the write end of a pipe (opened O_WRONLY,
+ * fd >= 3) -> fd, made non-blocking and close-on-exec; anything else -> -2
+ * with a reason. fds 0-2 are refused: closing or writing them as the
+ * heartbeat would break the standard streams. O_RDWR is refused: only a
+ * FIFO opened O_RDWR has that mode, and it never reports EPIPE, so the
+ * worker could not see the supervisor die. */
 static int heartbeat_fd_from_env(const char **why)
 {
     const char *v = getenv("GH_HEARTBEAT_FD");
@@ -512,6 +530,10 @@ static int heartbeat_fd_from_env(const char **why)
         }
         fd = fd * 10 + (*p - '0');
     }
+    if (fd <= STDERR_FILENO) {
+        *why = "GH_HEARTBEAT_FD is a standard stream (0, 1 or 2), not a heartbeat pipe";
+        return -2;
+    }
     if (fcntl((int)fd, F_GETFD) < 0) {
         *why = "GH_HEARTBEAT_FD is not an open file descriptor";
         return -2;
@@ -522,7 +544,11 @@ static int heartbeat_fd_from_env(const char **why)
         return -2;
     }
     int fl = fcntl((int)fd, F_GETFL);
-    if (fl >= 0 && (fl & O_ACCMODE) != O_WRONLY && (fl & O_ACCMODE) != O_RDWR) {
+    if (fl >= 0 && (fl & O_ACCMODE) == O_RDWR) {
+        *why = "GH_HEARTBEAT_FD is open read-write (a FIFO?), not the write end of a pipe";
+        return -2;
+    }
+    if (fl >= 0 && (fl & O_ACCMODE) != O_WRONLY) {
         *why = "GH_HEARTBEAT_FD is not open for writing (the read end of the pipe?)";
         return -2;
     }
@@ -594,7 +620,14 @@ static int sensor_main_body(int argc, char **argv, const sigset_t *block)
     cfg.parent_pid = parent;
     char path[SENSOR_PATH_MAX + 32], err[256];
     snprintf(path, sizeof path, "%s/sim.conf", run_dir);
-    if (simconf_load(path, &cfg.conf, err, sizeof err) != 0) {
+    int lrc = simconf_load(path, &cfg.conf, err, sizeof err);
+    if (lrc == SIMCONF_LOAD_IO) {
+        /* It exists but could not be read: maybe transient, so exit 1 and
+         * let the supervisor restart us with backoff. */
+        LOG_ERROR("cannot read %s: %s (runtime failure, not a configuration error)", path, err);
+        return SENSOR_EXIT_FAILURE;
+    }
+    if (lrc != 0) {
         LOG_ERROR("configuration error: cannot use %s: %s", path, err);
         return SENSOR_EXIT_CONFIG;
     }
@@ -654,6 +687,8 @@ static int sensor_main_body(int argc, char **argv, const sigset_t *block)
         reason = "supervisor gone";
     else if (rc == SENSOR_EXIT_SIM_DONE)
         reason = "simulated timeline exhausted";
+    else if (rc == SENSOR_EXIT_CONFIG)
+        reason = "configuration error";
     else
         reason = "runtime failure";
     sensor_close(&g_sensor, reason);

@@ -2,7 +2,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "log.h"
@@ -334,6 +336,54 @@ static void test_boot_id_key(void)
     }
 }
 
+/* Missing or invalid sim.conf is a configuration error (a worker exits 2);
+ * one that exists but cannot be read (here: no free descriptor, EMFILE)
+ * is SIMCONF_LOAD_IO (a worker exits 1 and is restarted). Awwad's B2
+ * finding: a transient read error must not stop the worker for good. */
+static void test_load_error_kinds(void)
+{
+    char dir[256];
+    if (tmp_make(dir, sizeof dir, "simconf_err") != 0) {
+        CHECK(0);
+        return;
+    }
+    char path[512], missing[512], err[200];
+    snprintf(path, sizeof path, "%s/sim.conf", dir);
+    snprintf(missing, sizeof missing, "%s/nope.conf", dir);
+    struct simconf c, back;
+    CHECK_EQ_INT(parse_str(GOOD, &c, err, sizeof err), 0);
+    CHECK_EQ_INT(simconf_write_atomic(path, &c), 0);
+    CHECK_EQ_INT(simconf_load(missing, &back, err, sizeof err), SIMCONF_LOAD_CONFIG);
+    CHECK_EQ_INT(simconf_load(dir, &back, err, sizeof err), SIMCONF_LOAD_CONFIG);
+    CHECK(strstr(err, "not a regular file") != NULL);
+    const char *bad = "version=1\nbackend=REAL\n";
+    char badpath[520];
+    snprintf(badpath, sizeof badpath, "%s/bad.conf", dir);
+    CHECK_EQ_INT(tmp_write_file(badpath, (const unsigned char *)bad, strlen(bad)), 0);
+    CHECK_EQ_INT(simconf_load(badpath, &back, err, sizeof err), SIMCONF_LOAD_CONFIG);
+
+    pid_t pid = fork();
+    if (pid == 0) {
+        for (int fd = 3; fd < 256; fd++)
+            close(fd);
+        struct rlimit rl;
+        if (getrlimit(RLIMIT_NOFILE, &rl) != 0)
+            _exit(3);
+        rl.rlim_cur = 3; /* only stdin/out/err: the next open() fails with EMFILE */
+        if (setrlimit(RLIMIT_NOFILE, &rl) != 0)
+            _exit(3);
+        char e2[200];
+        struct simconf b2;
+        int rc = simconf_load(path, &b2, e2, sizeof e2);
+        _exit(rc == SIMCONF_LOAD_IO && strstr(e2, "cannot open") ? 0 : 1);
+    }
+    int status = 0;
+    CHECK_EQ_INT((int)waitpid(pid, &status, 0), (int)pid);
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    CHECK_EQ_INT(simconf_load(path, &back, err, sizeof err), 0); /* readable again */
+    tmp_rm_rf(dir);
+}
+
 int main(void)
 {
     log_set_stderr(0); /* expected errors would clutter the test output */
@@ -346,5 +396,6 @@ int main(void)
     RUN(test_crlf_and_no_final_newline);
     RUN(test_write_atomic_and_load);
     RUN(test_boot_id_key);
+    RUN(test_load_error_kinds);
     return TEST_REPORT();
 }
