@@ -1312,3 +1312,156 @@ caught it.
 - Not changed: the repeated stdout lines from forked children in Abdullah's
   `tests/test_sensor.c` under valgrind (his area; harmless).
 - The raw session transcript is copied to process/awwad/transcripts/ on 2026-12-14.
+
+---
+
+## Episode 10 — Revised plan + mutation check (supervisor)
+
+### Context
+M3, `src/supervisor` (my area, Mechanism E). The task asked for a plan first. The
+agent read CLAUDE.md, CONTRACT.md, `src/hub/hub.c`, `src/hub/hub_net.c` and
+`tests/test_hub.c`, and wrote a plan. I rejected it with two changes. Only the
+revised plan was implemented (commits `7a8f610`, `9186a70`, `910ed83`, `cfbbbd6`).
+
+### What I asked
+The task prompt (excerpt):
+> I own src/supervisor. Plan first: restart policy, backoff, restart-storm limit, fd
+> hygiene, and what is logged at each decision. Wait for my approval.
+> ...
+> Include one mutation check (e.g. remove the parent-side
+> write-end close and show the hung/EOF test fails), then revert.
+
+My feedback on the first plan, verbatim apart from line breaks and spacing (the reason
+given when I rejected it):
+> Good plan. Two changes, then proceed:1. Add test 13, supervisor_crash: kill -9 the supervisor while all four children run. All children must exit on their own within ~3 s (heartbeat EPIPE or parent change; check kill(pid,0) -> ESRCH), leaving no orphans. Then start gh_supervisor --continue on the same dir: the lock is free, the hub removes the stale hub.sock, all four children come up, records keep flowing, sim.conf and events.txt inodes unchanged, store scan clean.2. Test 8: use 4 rounds of kill -9 (16 restarts, 4 deaths per child) instead of 5, so one extra timing death cannot hit the storm limit and fail the test for the wrong reason.Keep everything else. No need to show me the plan again; proceed in auto mode.
+
+### What the agent did
+1. Added test 13 and the 4-round change to the plan file, then implemented it in four
+   commits. Each code commit ran the full gate first, every make step on its own with
+   its rc printed. For commit 2, `tests/test_supervisor.c` was moved out of the tree
+   during the gate, so the gate built exactly that commit.
+2. Wrote the pure restart policy (`src/supervisor/sup_policy.c`) and its fake-clock
+   unit tests first. The first run of the unit tests failed in `test_storm_edge`. A
+   sixth death 1 ns past the 120 s window was still counted as a storm, because the
+   check compared the window after rounding it down to milliseconds. The agent fixed
+   the code (compare in nanoseconds). The test was not changed.
+3. The first full run of `test_supervisor` had one failure, a bug in the test:
+   `sup_count("hung") == 51, want 0`. The string `hung` also matches the heartbeat
+   field `hung=0` and the policy line. The check now matches only
+   `"hung: no heartbeat"`, plus a new check that every heartbeat line shows
+   `deaths_total=0`.
+4. **Mutation check.** It replaced the parent's `close(p[1])` in
+   `src/supervisor/sup_spawn.c` with a comment, rebuilt and ran `test_supervisor`,
+   then restored the line with Edit. It checked with `diff` that the file was
+   byte-identical to the version before the mutation, and re-ran the tests (13/13).
+5. Test 13 under the mutation: it still passed (see My judgment / Evidence). Also,
+   the hub removes its own `hub.sock` when it stops on a broken heartbeat pipe, so the
+   "stale hub.sock" path of test 13 is checked only if the socket is still there.
+
+### Evidence (verbatim)
+The first plan's text for the two points.
+
+Test 8 (5 rounds):
+```
+8. `no_zombies_fd_stable`: count `/proc/<sup>/fd` after startup. Do 5 rounds of kill -9 on all 4 children (20 restarts, at most 5 deaths per child, so no storm; about 35 s). After each round, wait for the new pids and check that no child of the supervisor is in state `Z`. The fd count at the end equals the start.
+```
+Test 13 was not in the first plan: its list ended at
+`12. second_supervisor_refused`.
+
+The storm-window bug, first unit-test run:
+```
+  FAIL tests/test_supervisor_unit.c:140: d.state == SUP_ST_BACKOFF
+  ...
+  FAIL test_storm_edge
+  ...
+  8/9 tests passed, 139/140 checks passed
+```
+Before (`sup_policy.c`):
+```
+        record_death(p, now_ns, &d);
+        int storm = d.window_deaths > SUP_STORM_DEATHS &&
+                    d.window_ms * 1000000ull <= SUP_STORM_WINDOW_NS;
+```
+After:
+```
+        uint64_t span_ns = record_death(p, now_ns, &d);
+        int storm = d.window_deaths > SUP_STORM_DEATHS && span_ns <= SUP_STORM_WINDOW_NS;
+```
+After the fix: `9/9 tests passed, 140/140 checks passed`.
+
+The mutation (parent keeps the write end):
+```
+  ok   test_normal_start
+  FAIL tests/test_supervisor.c:523: sup_count(pat) == 0, want 1
+  FAIL tests/test_supervisor.c:523: sup_count(pat) == 0, want 1
+  FAIL tests/test_supervisor.c:523: sup_count(pat) == 0, want 1
+  FAIL tests/test_supervisor.c:523: sup_count(pat) == 0, want 1
+  FAIL tests/test_supervisor.c:531: sup_count("shows no EOF") == 4, want 0
+  FAIL test_kill9_each_child
+  ...
+  FAIL tests/test_supervisor.c:656: fd1 == 30, want 14
+  FAIL tests/test_supervisor.c:658: sup_count("shows no EOF") == 16, want 0
+    (supervisor fds: 14 before, 30 after 16 restarts)
+  FAIL test_no_zombies_fd_stable
+  ...
+    (all four children gone 998 ms after the supervisor's SIGKILL)
+    (hub.sock removed by the exiting hub)
+  ok   test_supervisor_crash
+  11/13 tests passed, 220/227 checks passed
+```
+Line 523 checks for `heartbeat EOF from <name> pid=<old>` after each kill -9.
+
+Test 13 passes even with the leak. When the supervisor is killed, its own leaked copies
+of the write ends die with it, so the pipes still break. The workers also exit when
+their parent pid changes. So only the EOF and fd-count checks (tests 2 and 8) catch this
+leak.
+
+After the revert:
+```
+sup_spawn.c identical to pre-mutation draft
+...
+    (supervisor fds: 10 before, 10 after 16 restarts)
+  ok   test_no_zombies_fd_stable
+  ...
+    (all four children gone 1000 ms after the supervisor's SIGKILL)
+    (hub.sock removed by the exiting hub)
+  ok   test_supervisor_crash
+  13/13 tests passed, 227/227 checks passed
+```
+The final gate (tree of `910ed83`/`cfbbbd6`; `cfbbbd6` changes only CONTRACT.md):
+```
+clean rc=0
+make rc=0
+test rc=0
+asan rc=0
+memcheck rc=0
+```
+```
+== all 21 test binaries passed
+== sanitizer compiler: clang
+== all 21 asan test binaries passed
+== valgrind build/tests/test_supervisor
+  ...
+    (hung detected 5002 ms after SIGSTOP)
+  ...
+    (supervisor fds: 10 before, 10 after 16 restarts)
+  ...
+    (all four children gone 984 ms after the supervisor's SIGKILL)
+  ok   test_supervisor_crash
+== all 21 test binaries clean under valgrind
+```
+
+### My judgment
+[NOT RECORDED — Awwad]
+
+### What changed
+- `7a8f610`: `include/supervisor.h`, `src/supervisor/sup_policy.c` (with the
+  nanosecond storm-window fix), `tests/test_supervisor_unit.c`.
+- `9186a70`: `src/supervisor/sup_spawn.c`, `sup_proc.c`, `supervisor.c`,
+  `main_supervisor.c`, and the Makefile git hash (`-DGH_GIT_HASH`, supervisor.c only).
+- `910ed83`: `tests/test_supervisor.c` with 13 tests. It includes test 13
+  `test_supervisor_crash` and the 4-round `test_no_zombies_fd_stable`, both from my
+  feedback. The mutation is not committed.
+- `cfbbbd6`: CONTRACT §3 "Supervisor process (gh_supervisor)" and `supervisor.lock` in
+  the run-dir layout, marked pending Abdullah.
+- Transcript copy for this session: [NOT RECORDED].
