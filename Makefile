@@ -52,10 +52,27 @@ ASAN_TESTS := $(addprefix $(BUILD)/asan/tests/,$(TEST_NAMES))
 BINS      := $(addprefix $(BUILD)/bin/,$(BIN_NAMES))
 ASAN_BINS := $(addprefix $(BUILD)/asan/bin/,$(BIN_NAMES))
 
-.PHONY: all test asan memcheck soakcheck clean
+.PHONY: all test asan memcheck soakcheck clean FORCE
 .DELETE_ON_ERROR:
 
 all: $(LIB) $(BINS) $(TESTS)
+
+# Git revision in gh_supervisor's startup line: short hash, "-dirty" with
+# uncommitted changes, "unknown" outside a git tree. Only supervisor.c gets
+# the -D. The stamp file is rewritten only when the value changes, so a new
+# commit rebuilds supervisor.c and nothing else.
+GIT_HASH := $(shell h=$$(git rev-parse --short=12 HEAD 2>/dev/null) && \
+              { git diff --quiet HEAD -- 2>/dev/null || h=$$h-dirty; echo $$h; } || echo unknown)
+GIT_STAMP := $(BUILD)/git_hash.stamp
+SUP_GIT_OBJ := $(BUILD)/obj/src/supervisor/supervisor.o \
+               $(BUILD)/testobj/src/supervisor/supervisor.o \
+               $(BUILD)/asan/obj/src/supervisor/supervisor.o
+$(SUP_GIT_OBJ): CFLAGS += -DGH_GIT_HASH='"$(GIT_HASH)"'
+$(SUP_GIT_OBJ): ASAN_CFLAGS += -DGH_GIT_HASH='"$(GIT_HASH)"'
+$(SUP_GIT_OBJ): $(GIT_STAMP)
+$(GIT_STAMP): FORCE
+	@mkdir -p $(@D)
+	@echo '$(GIT_HASH)' | cmp -s - $@ || echo '$(GIT_HASH)' > $@
 
 # ---- normal build ----
 $(BUILD)/obj/%.o: %.c
