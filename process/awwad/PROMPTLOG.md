@@ -947,14 +947,29 @@ CONTRACT.md §1 (sender behavior), §2 (process health vs sensor health) and §3
 (events.txt rules, sim.conf, sensor worker processes), all marked "pending Awwad".
 
 ### What I asked
-[NOT RECORDED] The prompt for the fresh-context review, and its findings, are not in
-the session this entry was drafted from. That session began after `/clear` with the
-hub task (Episode 8).
+Fresh-context, read-only review (plan mode) of Abdullah's B2 (f5b60d6) and B1.3
+(0c29213), focused on what my hub and supervisor depend on: uplink.c, sensor.c
+(heartbeat, exit codes, signals, getppid), simconf.c, evfile.c, CONTRACT §1-§3.
+Source: the session before /clear (raw transcript in process/awwad/transcripts/).
 
 ### What the agent did
-[NOT RECORDED] for the review itself: the findings on exit codes, the 16-event cap,
-heartbeat fd checks, the events.txt lifecycle and per-connection seq, and my triage
-of them.
+Ranked findings. HIGH: exit 0 means 'do not restart' even for a SIGTERM the
+supervisor didn't send; speed=200 for 48 h ends exactly at the 400-day sim limit
+(exit 3); event injection silently stops after SIM_MAX_EVENTS=16. MEDIUM: the hub
+can't see heartbeats; transient sim.conf read errors give exit 2 (no restart);
+SIGTERM blocked inside sensor_tick; the supervisor must close its write end to see
+EOF; recreating events.txt by tmp+rename drops injected events on a restart; two
+workers for one sensor can overlap, so seq must be per connection. LOW: an O_RDWR
+heartbeat fd is accepted; a bad events.txt header only logs ERROR; a CONTRACT line
+attributes the events format to me 'in a text message'.
+
+**My triage.** Mine (hub/supervisor): restart any unrequested exit except 2/3, process
+groups, close write ends after fork, create sim.conf + events.txt before forking and
+never recreate them on --continue, speed x duration margin check, per-connection seq,
+hub reports silence as staleness only. Asked Abdullah to fix: the 16-event cap
+(free expired events or make rejection visible), unreadable sim.conf -> exit 1,
+reject O_RDWR / fds 0-2 heartbeat fds, bad events header -> exit 2, CLI append
+without O_CREAT, exit-code table cleanup, §2 heartbeat wording.
 
 What the drafting session can show is what the hub took from B2, as stated in my hub
 task prompt and in the committed code:
@@ -972,7 +987,8 @@ task prompt and in the committed code:
 - **Events.** The process test `test_fault_via_events` uses Abdullah's
   `evfile_create` and `evfile_append` to inject an unplug, as the CLI will.
 - **16-event cap.** `SIM_MAX_EVENTS` is 16 in `include/sim.h`. The hub does not depend
-  on it. [NOT RECORDED: what I decided about it.]
+  on it. Asked Abdullah to free expired events or make rejections visible (see
+  triage).
 
 ### Evidence (verbatim)
 The contract markers as they stood before this session's commit `d19a8c1`:
@@ -993,16 +1009,26 @@ The §3 markers were left as they were. `grep` after the edit:
 262:*Proposed (B2), pending Awwad*, including the optional `boot_id` key. Code:
 319:*Proposed (B2), pending Awwad.* Code: `include/sensor.h`,
 ```
-[NOT RECORDED] The review output itself.
+The review output is in transcript 4d093f1a...jsonl (grep confirms it).
 
 ### My judgment
-[NOT RECORDED — Awwad]
+Several of these findings would have hit my supervisor directly. If the supervisor
+treated every exit 0 as "don't restart", one stray SIGTERM during the soak would
+leave a sensor dead for the rest of the run. If events.txt were recreated on a
+supervisor restart, injected faults would silently disappear, and the soak log would
+claim faults that never happened. So I took the fixes that belong in my processes
+(restart policy, closing write ends, creating sim.conf and events.txt once, the speed
+margin) and sent the rest to Abdullah, because sensor.c and evfile.c are his. The
+16-event cap matters most to me: the soak and the demo depend on fault injection, and
+a rejection that only shows up as a worker WARN is invisible to whoever injected it.
+I treated the "text message" line as mine to check, because the repo shouldn't state
+something about me that I haven't confirmed.
 
 ### What changed
 - §1 sender behavior and §2 process vs sensor health are marked "Accepted by Awwad
   (2026-12-14)" (commit `d19a8c1`). The §3 B2 sections are still "pending Awwad".
 - The hub implements the per-connection seq, heartbeat and exit-code rules (Episode 8).
-- [NOT RECORDED] What I asked Abdullah to fix, and whether he has fixed it.
+- Fix requests sent to Abdullah on 2026-12-14; not yet confirmed fixed.
 
 ---
 
@@ -1029,10 +1055,20 @@ The task prompt (excerpt):
 > ...
 > Heartbeat: if GH_HEARTBEAT_FD is set, write one byte every loop (>= 1/s)
 
-My feedback on the first plan, verbatim (the reason given when I rejected it):
-> Good plan. Change these before coding:1. Staleness threshold = max(3 x period_ms, stale_min_ms), stale_min_ms default   10000, overridable by env GH_HUB_STALE_MIN_MS (tests set it low). Reason: the   "missing" fault drops 30% of climate samples; with 3 x 1 s, three misses in a row   (~2.7% per slot) would flap staleness and analysis health about every 40 s. Add a   unit test: 30% random missing at 1 s period for 2 simulated hours -> 0 stale events   with the default floor.2. Heartbeat: write the byte once per 1 s tick, not every loop iteration (supervisor   expects ~1 byte/s per the B2 review).3. accept4 EMFILE/ENFILE: stop polling the listener for 1 s (re-enable on the next   tick) so a full fd table cannot busy-loop; count it and rate-limit the WARN. Unit   or process test that it does not spin (e.g. RLIMIT_NOFILE lowered in a forked   hub_main, CPU time stays low).4. Status file: no fsync (rename is atomic for readers; status is rewritten every   second). Keep write-all + rename; document why in CONTRACT.Keep everything else. Wait for my approval of the revised plan.
+My feedback on the first plan, verbatim apart from line breaks and spacing (the reason given when I rejected it):
+> Good plan. Change these before coding:
 >
-> 5. In commit 5, change the "Proposed (B2), pending Awwad" markers in §1 and §2 to   "Accepted by Awwad (2026-12-14)"; leave Abdullah's wording otherwise unchanged.
+> 1. Staleness threshold = max(3 x period_ms, stale_min_ms), stale_min_ms default 10000, overridable by env GH_HUB_STALE_MIN_MS (tests set it low). Reason: the "missing" fault drops 30% of climate samples; with 3 x 1 s, three misses in a row (~2.7% per slot) would flap staleness and analysis health about every 40 s. Add a unit test: 30% random missing at 1 s period for 2 simulated hours -> 0 stale events with the default floor.
+>
+> 2. Heartbeat: write the byte once per 1 s tick, not every loop iteration (supervisor expects ~1 byte/s per the B2 review).
+>
+> 3. accept4 EMFILE/ENFILE: stop polling the listener for 1 s (re-enable on the next tick) so a full fd table cannot busy-loop; count it and rate-limit the WARN. Unit or process test that it does not spin (e.g. RLIMIT_NOFILE lowered in a forked hub_main, CPU time stays low).
+>
+> 4. Status file: no fsync (rename is atomic for readers; status is rewritten every second). Keep write-all + rename; document why in CONTRACT.
+>
+> Keep everything else. Wait for my approval of the revised plan.
+>
+> 5. In commit 5, change the "Proposed (B2), pending Awwad" markers in §1 and §2 to "Accepted by Awwad (2026-12-14)"; leave Abdullah's wording otherwise unchanged.
 
 ### What the agent did
 It edited the plan file to address each point, then asked for approval again, which I
@@ -1107,7 +1143,15 @@ That is one stale event about every 58 s without the floor, and 0 with it.
    and nothing else in Abdullah's wording changes.
 
 ### My judgment
-[NOT RECORDED — Awwad]
+A staleness rule based only on the period assumes every sample arrives. Our own
+"missing" fault breaks that assumption: with 30% loss, three misses in a row are
+common, and the control run showed 124 false stale events in 2 hours. Each one would
+also have flipped the sensor's health in the analysis. The 10 s floor fixes it, and
+because the test has a control run without the floor, I know the test can actually
+see flapping. I moved the heartbeat to the 1 s tick because the supervisor expects
+about one byte a second, not one per loop. The EMFILE case was a real busy loop
+waiting to happen. I removed the status-file fsync because rename() is already atomic
+for readers, and a file rewritten every second doesn't need to survive a power cut.
 
 ### What changed
 - Implemented as revised:
@@ -1246,7 +1290,14 @@ make memcheck rc=0
 ```
 
 ### My judgment
-[NOT RECORDED — Awwad]
+"gate rc=0" came from grep, not from make, so the gate said green while valgrind had
+actually failed. A summary line is not evidence; each step's own exit code is. The
+gate now runs each make step separately and prints its rc, or uses pipefail. The
+root cause was in the test, not the hub: valgrind refuses a change to the hard fd
+limit, and lowering only the soft limit tests the same thing. The mutation check is
+the same lesson from the other side: a passing test means nothing until you've seen
+it fail on broken code. With the fix removed, the hub spun at 99.8% CPU and the test
+caught it.
 
 ### What changed
 - `tests/test_hub.c`, all in commit `41092d3`:
@@ -1260,4 +1311,4 @@ make memcheck rc=0
   rc, or use `set -o pipefail`. Never treat a grep pipeline's status as the result.
 - Not changed: the repeated stdout lines from forked children in Abdullah's
   `tests/test_sensor.c` under valgrind (his area; harmless).
-- The raw session transcript is [NOT RECORDED] in `transcripts/` as of this entry.
+- The raw session transcript is copied to process/awwad/transcripts/ on 2026-12-14.
