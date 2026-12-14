@@ -14,8 +14,10 @@
 #include <stdint.h>
 #include <sys/types.h>
 
+#include "analysis.h"
 #include "gh_common.h"
 #include "msg.h"
+#include "simconf.h"
 #include "store.h"
 
 #define HUB_MAX_CONNS 32               /* connection table size                  */
@@ -174,5 +176,110 @@ int hub_store_stop(struct hub_store *hs);
 
 /* Counters over every store instance of this hub (closed ones + current). */
 void hub_store_totals(const struct hub_store *hs, struct gh_store_stats *out);
+
+/* ---------------------------------------------------------------- sockets */
+
+/* hub_net.c. Listen on path (AF_UNIX SOCK_SEQPACKET, close-on-exec,
+ * non-blocking). An existing file at path is removed only after connect()
+ * to it fails (nobody listening). Returns the fd and the socket file's
+ * identity; -2 if another hub is listening there; -1 on error (logged). */
+int hub_net_listen(const char *path, dev_t *dev, ino_t *ino);
+
+/* accept4 (close-on-exec, non-blocking) + SO_PEERCRED pid (0 if unknown,
+ * logged). fd, or -1 with errno (EINTR is retried inside). */
+int hub_net_accept(int lfd, pid_t *pid);
+
+/* recv one packet without blocking; returns its REAL length (MSG_TRUNC),
+ * which may exceed cap, 0 on EOF, or -1 with errno (EINTR retried). */
+ssize_t hub_net_recv(int fd, uint8_t *buf, size_t cap);
+
+/* Remove path only if it is still the socket file we created. */
+void hub_net_unlink_if_ours(const char *path, dev_t dev, ino_t ino);
+
+/* ---------------------------------------------------------------- process */
+
+#define HUB_VERSION "0.3.0 (M3)"
+#define HUB_TICK_NS 1000000000ull             /* status, heartbeat, analysis tick */
+#define HUB_STATS_INTERVAL_NS 600000000000ull /* stats line every 10 min          */
+#define HUB_LOG_RL_NS 60000000000ull          /* repeated WARNs at most 1/min      */
+#define HUB_STATUS_MAX 16384
+#define HUB_SOCK_PATH_MAX 108                 /* Linux sun_path                    */
+
+enum hub_exit {
+    HUB_EXIT_OK = 0,      /* clean stop (signal, or supervisor gone)         */
+    HUB_EXIT_FAILURE = 1, /* runtime failure: restart with backoff           */
+    HUB_EXIT_CONFIG = 2   /* configuration error: do not restart in a loop   */
+};
+
+/* What the analysis will need once analysis_init takes a configuration
+ * (Abdullah's change). Filled from sim.conf and logged at startup. */
+struct hub_analysis_cfg {
+    uint32_t speed;
+    uint32_t period_ms[GH_SENSOR_COUNT];
+};
+
+/* Log rate limiter: first line, then at most one per HUB_LOG_RL_NS. */
+struct hub_rl {
+    int used;
+    uint64_t last_ns;
+    uint64_t suppressed;
+};
+
+struct hub_sensor {
+    struct hub_health health;
+    int have_msg;
+    struct gh_msg last;        /* newest valid record                         */
+    uint64_t last_rx_mono_ns;
+    pid_t peer_pid;            /* pid of the connection that sent `last`      */
+    pid_t bound_pid;           /* pid of the newest connection bound to it    */
+    uint64_t backend_mismatch; /* records whose backend differs from sim.conf */
+};
+
+struct hub {
+    char run_dir[HUB_PATH_MAX];
+    char sock_path[HUB_SOCK_PATH_MAX];
+    char status_path[HUB_PATH_MAX + 16], status_tmp[HUB_PATH_MAX + 16];
+    struct simconf conf;
+    int have_conf;             /* sim.conf was read (else defaults)           */
+    struct hub_analysis_cfg acfg;
+    uint32_t stale_min_ms;
+    pid_t pid;
+    uint64_t start_mono_ns;
+    uint64_t loop_iterations;
+    int lfd, listen_enabled;
+    dev_t sock_dev;
+    ino_t sock_ino;
+    int sfd;                   /* signalfd: SIGTERM, SIGINT                    */
+    int hb_fd;                 /* heartbeat pipe write end, or -1              */
+    pid_t parent_pid;          /* supervised: stop if getppid() changes        */
+    uint64_t heartbeats, heartbeat_busy;
+    int hb_err_logged;
+    struct hub_conn conns[HUB_MAX_CONNS];
+    struct hub_counters ctr;
+    struct hub_sensor sensors[GH_SENSOR_COUNT];
+    uint64_t conns_accepted, conns_rejected, accept_fd_exhausted, accept_errors;
+    struct hub_rl rl_fd, rl_reject, rl_accept, rl_decode, rl_gap, rl_backend;
+    struct hub_store store;
+    int store_closed;          /* shutdown: store closed for good              */
+    struct gh_report report;
+    int have_report, report_err_logged;
+    uint64_t next_stats_ns;
+    int status_errno;          /* errno of the last logged status write error  */
+};
+
+/* hub_status.c. Format the status file (key=value lines, backend= first).
+ * Length, or -1 if cap is too small. */
+int hub_status_format(const struct hub *h, uint64_t real_ns, uint64_t mono_ns, long rss_kb,
+                      char *buf, size_t cap);
+
+/* Write buf to status.tmp and rename() it over status (no fsync: rename is
+ * atomic for readers, and the file is rewritten every second). 0, or -1
+ * with errno set and *what naming the failed call; not logged here. */
+int hub_status_write(const struct hub *h, const char *buf, size_t len, const char **what);
+
+/* The whole gh_hub process (argv, env, signals, loop). Returns the exit
+ * code (enum hub_exit). gh_hub's main() only calls this, so tests can run
+ * the same code in a forked child built with the store test hooks. */
+int hub_main(int argc, char **argv);
 
 #endif

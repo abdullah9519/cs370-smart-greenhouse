@@ -430,6 +430,44 @@ static void test_store_degrade_and_reopen(void)
     tmp_rm_rf(dir);
 }
 
+/* ----------------------------------------------------------------- status */
+
+static void test_status_format(void)
+{
+    static struct hub h;
+    static char buf[HUB_STATUS_MAX];
+    memset(&h, 0, sizeof h);
+    for (int i = 0; i < HUB_MAX_CONNS; i++)
+        hub_conn_reset(&h.conns[i]);
+    simconf_defaults(&h.conf);
+    for (int i = 0; i < GH_SENSOR_COUNT; i++)
+        hub_health_init(&h.sensors[i].health, h.conf.period_ms[i], 10000, 0);
+    h.have_report = 1;
+    h.report.backend = GH_BACKEND_SIM;
+    snprintf(h.report.diag[0].reason, GH_REASON_MAX, "line one\nkey=injected\r");
+    int n = hub_status_format(&h, 1, 5 * SEC, 1234, buf, sizeof buf);
+    CHECK(n > 0);
+    CHECK(strncmp(buf, "backend=SIMULATED\n", 18) == 0);
+    CHECK(strstr(buf, "\nanalysis.SOIL_DRYING.reason=line one key=injected \n") != NULL);
+    CHECK(strstr(buf, "\nkey=injected") == NULL);
+    CHECK(strstr(buf, "\nsensor.SOIL.state=UNKNOWN\n") != NULL);
+    CHECK(strstr(buf, "\nsensor.CLIMATE.temp_c=-\n") != NULL);
+    CHECK(strstr(buf, "\nstore.state=OK\n") != NULL);
+    CHECK(strstr(buf, "\nrss_kb=1234\n") != NULL);
+    CHECK(strstr(buf, "\nuptime_s=5\n") != NULL);
+    /* every line is key=value */
+    for (char *p = buf; *p;) {
+        char *nl = strchr(p, '\n');
+        CHECK(nl != NULL);
+        if (!nl)
+            break;
+        char *eq = memchr(p, '=', (size_t)(nl - p));
+        CHECK(eq != NULL && eq > p);
+        p = nl + 1;
+    }
+    CHECK_EQ_INT(hub_status_format(&h, 1, 5 * SEC, 1234, buf, 100), -1); /* too small */
+}
+
 int main(void)
 {
     log_set_stderr(0);
@@ -443,5 +481,6 @@ int main(void)
     RUN(test_restart_alone_never_sets_ok);
     RUN(test_missing_fault_does_not_flap);
     RUN(test_store_degrade_and_reopen);
+    RUN(test_status_format);
     return TEST_REPORT();
 }
