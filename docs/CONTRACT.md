@@ -204,9 +204,10 @@ caller can rely on:
 - `tick` may come at any rate; about 1 Hz is assumed for the timing claims.
 - No allocation: memory is fixed at build time.
 
-**Additions — Proposed (B3), pending Awwad.** Items 2–5 are additive and
+**Additions — Proposed (B3); item 1 Accepted by Awwad (2026-12-14), items
+2–5 pending Awwad.** Items 2–5 are additive and
 optional: a hub that uses only the six calls above still works.
-1. **Startup grace** (behavior, not API). A sensor **never seen** since
+1. *Accepted by Awwad (2026-12-14).* **Startup grace** (behavior, not API). A sensor **never seen** since
    `init` stays UNKNOWN (its diagnoses degraded, no SUSPECT ALERT) until
    `max(10 periods, 60 s + 1 period)` of wall time after the first tick;
    then it becomes STALE (SUSPECT ALERT). The supervisor puts the sim.conf
@@ -246,7 +247,7 @@ $GH_RUN_DIR/
   sim.conf        run configuration for the SIMULATED sensor workers (below)
   events.txt      shared, append-only list of injected events (below)
   supervisor.lock flock(LOCK_EX|LOCK_NB) held by the one supervisor of this
-                  run dir (proposed by Awwad, pending Abdullah)
+                  run dir (proposed by Awwad; Accepted by Abdullah (2026-12-14))
   data/           custom storage layer (Mechanism D) segment files
   logs/           one <component>.log per process (hub.log, supervisor.log,
                   sensor-soil.log, sensor-climate.log, sensor-light.log),
@@ -473,7 +474,7 @@ in his review of this change.* Code: `include/sensor.h`,
   errors: first, then one a minute with a suppressed count).
 
 ### Hub process (gh_hub)
-*Proposed (M3 hub) by Awwad, pending Abdullah.* Code: `include/hub.h`,
+*Proposed (M3 hub) by Awwad. Accepted by Abdullah (2026-12-14).* Code: `include/hub.h`,
 `src/hub/`, binary `build/bin/gh_hub`.
 
 - **Invocation.** `gh_hub` (no arguments). Env `GH_RUN_DIR` (default
@@ -573,7 +574,7 @@ reopen of this hub process. Reasons are made single-line (control
 characters become spaces).
 
 ### Supervisor process (gh_supervisor)
-*Proposed (M3 supervisor) by Awwad, pending Abdullah.* Code:
+*Proposed (M3 supervisor) by Awwad. Accepted by Abdullah (2026-12-14).* Code:
 `include/supervisor.h`, `src/supervisor/`, binary `build/bin/gh_supervisor`.
 
 - **Invocation.**
