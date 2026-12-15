@@ -253,3 +253,162 @@ soil drift, a slow soil drift and light stuck at night are not detected
 | `events.txt` truncated, replaced or deleted during a run | Size shrinks, or the inode changes | The worker logs an ERROR and rebuilds its simulator from scratch | Same state as a freshly started worker | ERROR |
 | `sim.conf` missing or invalid / unreadable | Parse / open error | Exit 2 (no restart loop) / exit 1 (restart with backoff) | When fixed | Worker error line; supervisor FAILED-CONFIG or restart |
 
+## 8. Constraints and substitutions
+
+**No hardware.** Andrew Roberts left the team and kept the Raspberry Pi and
+all the sensors (`README.md`, `CLAUDE.md`). The system therefore runs on
+plain Linux. A hardware abstraction layer offers three backends: `SIM`
+(synthesized), `REPLAY` (recorded trace) and `REAL`. Only `SIM` is
+implemented in the workers: `sim.conf` must say `backend=SIMULATED`
+(CONTRACT §3).
+
+**SIMULATED is labeled everywhere** (CONTRACT §0):
+
+| Where | How |
+|---|---|
+| Log lines | `[SIMULATED]` label in every process (`log_set_label`) |
+| IPC records | `backend` byte at offset 8 of every `gh_msg` |
+| Storage | the whole `gh_msg`, `backend` byte included, inside every DATA record |
+| Status file | first line `backend=SIMULATED`; also `analysis.backend` |
+| `sim.conf` | `backend=SIMULATED` (required) |
+| Datasets and replay | `gh_simgen` files and the `gh_analyze` CSV (`# SIMULATED` first line) |
+| Reports | `EVALUATION.md` and `eval/b5/SUMMARY.md` say SIMULATED at the top |
+
+The analysis reports the least real backend it has seen, so it never
+claims REAL without evidence (`docs/ANALYSIS.md`).
+
+| We wanted | We use | What it costs |
+|---|---|---|
+| Raspberry Pi + soil probe, BME280, light sensor | A simulator (`src/sim`) behind the HAL, on Linux (Docker `gcc:14` for asan/valgrind) | No real measurement anywhere in the project |
+| Real faults (an unplugged cable, a failing probe) | Injected faults: `unplug missing stuck spike drift` in `events.txt`, built-in scenarios, and held-out fault files for B5 | The faults have the shapes we designed. B5 adds held-out faults and seeds, but they come from the same simulator |
+| Ground truth from the real plant | The simulator's own truth files (`truth_*.csv`), never read by the analysis (`test_no_truth_leakage`) | Accuracy is measured against our own model of the plant |
+| A 48 h soak on live sensors (spec §3.4, §5) | A 48 h soak of the full system on the SIMULATED backend | The soak shows process, storage and supervision behavior, not sensor behavior |
+
+**What simulation cannot show:**
+
+- **Sensor noise and calibration.** This was the main risk in
+  `PROBLEM.md` (cheap soil probes are inconsistent). The simulator's noise
+  and fault shapes are our own, and the thresholds were fitted to it
+  (`docs/ANALYSIS.md` §11: air moisture, where drift is added, soil
+  physics, fault sizes).
+- **Climate faults change only the temperature.** During a simulated
+  climate fault, T and RH can be mismatched in a way a real sensor would
+  not produce (`EVALUATION.md`).
+- **Hardware timing.** There is no I2C, ADC or GPIO path, so sampling
+  jitter, bus errors and read latency on a Pi are not measured.
+- **Power loss.** kill -9 keeps the page cache, so a real power cut (lost
+  or garbage suffixes) is covered only by the truncation and garbage tests
+  (CONTRACT §5, limitation 3). SD-card wear is not exercised.
+- **The demo fault.** Physically unplugging a sensor is replaced by an
+  injected `unplug` event or kill -9 of a sensor process.
+
+**Soak length is limited by the deadline.** The spec asks for at least 48
+continuous hours in the week before demos. Our soak tooling is not built
+yet (`make soakcheck` is a TODO; `scripts/soak` does not exist), and the
+hub does not build at HEAD (§12). The soak can only start once both are
+done. There is time for one 48 h run before the deadline, and no margin to
+repeat it. The simulator itself allows a 48 h wall-clock run only up to
+`speed` 200 (400 simulated days; CONTRACT §3), and the B5 tests cover
+speeds 1–200.
+
+## 9. Evaluation plan
+
+**Done: detection accuracy (B5, SIMULATED).** 570 replay runs, held-out
+seeds 101–110, speeds 10/60/200, scored against the simulator's truth and
+against a one-threshold baseline. Full results: `eval/b5/SUMMARY.md`. To
+reproduce: `sh scripts/eval/b5_docker.sh`. Headline at speed 60:
+
+- `HEAT_STRESS`: precision 1.0, recall 1.0, 0 false alarms/day. The
+  baseline has precision 0.38, 0.53 false alarms/day and 9.5 alerts per
+  episode.
+- `SOIL_DRYING`: recall 1.0, ALERT a median 2.46 h before the soil reaches
+  30 %, 0.042 false alarms/day (baseline 0.32). Precision is only 0.45:
+  most false ALERTs start just above the 35 % gray zone, where the
+  simulated owner waters.
+- `SENSOR_SUSPECT`: precision 1.0 at ALERT. Recall is 0.45 at ALERT and
+  0.80 at WATCH or worse. The baseline only finds unplugs (recall 0.13).
+
+**Planned, not yet measured** (they need the hub fix and the soak):
+
+| Measurement | Method | Source of the data |
+|---|---|---|
+| Sample-to-storage latency distribution, idle and under CPU load | `t_commit_ns − t_sample_ns` per stored record, excluding RECOVERY commits | Store records (CONTRACT §5) |
+| RSS and CPU per process over the soak | Supervisor heartbeat lines (`rss_kb`, `cpu_ticks` per child) and each process's stats line | `logs/` |
+| Cumulative event counts over the soak | Hub, sensor and analysis counters | `status`, stats lines |
+| Mechanism E: kill any child at any time | kill -9 each child during a run; time to detection and restart | `supervisor.log`, `hub.log` |
+| Mechanism D: crash recovery | kill -9 of the hub mid-batch; check record contiguity and the recovery log | `data/`, `hub.log` |
+| Fault injection, one per row of §7 | Inject, then quote the log lines | `logs/` |
+
+We do not commit to numeric targets that are not already in the code. The
+bounds the code enforces are: hung detection at 5 s without a heartbeat,
+restart backoff starting at 1 s, store batches at most 32 records or
+1000 ms, and an unplugged sensor flagged within one analysis tick.
+
+## 10. Ownership map
+
+From `CLAUDE.md`:
+
+| Partner | Owns |
+|---|---|
+| Awwad Alsubhi | `src/common`, `src/store` (D), `src/hub`, `src/supervisor` (E), `scripts/soak` |
+| Abdullah Alshahrani | `src/sim`, `src/sensors`, `src/analysis`, `src/cli`, `scripts/eval` |
+| Shared | `DESIGN.md`, `EVALUATION.md`, `README.md`, `docs/CONTRACT.md` |
+
+Headers in `include/` belong to the owner of the matching `src/` directory.
+Tests belong to the owner of the code under test. Changing a contract needs
+both partners' agreement and an update to `docs/CONTRACT.md` in the same
+commit.
+
+## 11. AI use
+
+- **Used for:** planning, exploring the code, writing tests, drafting code
+  and documents, and reviews. Each partner works in their own clone and
+  sessions. Each partner keeps a `PROMPTLOG.md` and raw transcripts under
+  `process/<name>/`.
+- **Not in the product:** no network access, Claude, LLM API, cloud
+  inference or pretrained model at runtime (`CLAUDE.md` hard constraints).
+  The decision logic in `src/analysis` is our own, and every threshold is
+  explained in `docs/ANALYSIS.md`.
+- **How to check the boundary:** the only sockets in `src/` are `AF_UNIX`
+  (`src/sensors/uplink.c`, `src/hub/hub_net.c`, `src/supervisor/supervisor.c`;
+  `grep -rn "socket(" src`). The product has no network interface at all.
+  Python exists only in `scripts/eval/` (evaluation tooling, not the
+  product).
+
+## 12. Open items (as of 2026-12-14)
+
+- **The hub does not build at HEAD.** `src/hub/hub.c:682` calls
+  `analysis_init()` with no argument, but B3 changed the API to
+  `analysis_init(const struct gh_analysis_cfg *)`. `make` stops there, so
+  `make test`, `make asan` and `make memcheck` cannot run either. This is
+  Awwad's change (CONTRACT §2). B5 worked around it by compiling only
+  `gh_simgen` and `gh_analyze` (`scripts/eval/b5_build.sh`).
+- **A dead sensor process is not reported to the analysis.** CONTRACT §2
+  says "process died → `analysis_sensor_health(s, FAULT)`". In
+  `src/hub/hub.c`, `analysis_sensor_health` is called only from
+  `health_changed()`, which runs on a record status change or on
+  staleness. The analysis ignores DEGRADED calls. So the analysis's DOWN
+  state is never set by the running system. A killed sensor shows up only
+  as STALE, and only if the restart takes longer than the stale limit.
+  **Fixed in Awwad's hub change, pending merge** (pushed to `abdullah-b3`).
+  With that change, the hub calls `analysis_sensor_health(s, FAULT)` when a
+  worker's connection goes away, and only then: unplug records do not
+  trigger it. The kill -9 row in §7 describes the code on this branch. It
+  will be updated after the merge.
+- **Startup grace accepted by Awwad.** He keeps the proposed value: 60 s +
+  1 period (`TH_STARTUP_GRACE_WALL_S`, `docs/ANALYSIS.md` §4). CONTRACT §2
+  still says "proposed, pending Awwad". It is not edited on this branch.
+- **Contract sections still pending:** the hub and supervisor sections are
+  "proposed, pending Abdullah", and `supervisor.lock` is "pending Abdullah".
+  The analysis additions 2–5 are "proposed, pending Awwad" (CONTRACT §2–3).
+- **Not built:** the CLI, the soak script and `make soakcheck`, the 48 h
+  soak, and the evaluation sections other than B5.
+
+## Changelog
+
+- **2026-12-14 (M4), first version.** There was **no M2 version** of this
+  document: `DESIGN.md` does not appear anywhere in the git history. At M2
+  the design lived in `CLAUDE.md` (team rules, mechanisms D and E) and in
+  `docs/CONTRACT.md` (message format, analysis API stub; commit `7c8d328`).
+  This version was written at M4 from the code as built. Sections about
+  Awwad's code are marked "Awwad to review".
