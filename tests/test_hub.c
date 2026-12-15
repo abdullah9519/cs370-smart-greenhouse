@@ -71,8 +71,9 @@ static void path_in(char *out, size_t cap, const char *name)
 
 static struct simconf g_conf;
 
-/* sim.conf as the supervisor writes it: epoch now, this boot. */
-static void write_conf(void)
+/* sim.conf as the supervisor writes it: epoch now, this boot; SOIL every
+ * soil_ms, the others every PERIOD_MS. */
+static void write_conf_soil_ms(uint32_t soil_ms)
 {
     simconf_defaults(&g_conf);
     snprintf(g_conf.scenario, sizeof g_conf.scenario, "normal");
@@ -82,11 +83,17 @@ static void write_conf(void)
     g_conf.epoch_real_ns = clock_ns(CLOCK_REALTIME);
     for (int i = 0; i < GH_SENSOR_COUNT; i++)
         g_conf.period_ms[i] = PERIOD_MS;
+    g_conf.period_ms[GH_SENSOR_SOIL] = soil_ms;
     if (simconf_local_boot_id(g_conf.boot_id, sizeof g_conf.boot_id) != 0)
         g_conf.boot_id[0] = '\0';
     char p[512];
     path_in(p, sizeof p, "sim.conf");
     CHECK(simconf_write_atomic(p, &g_conf) == 0);
+}
+
+static void write_conf(void)
+{
+    write_conf_soil_ms(PERIOD_MS);
 }
 
 /* Child side of every spawn: only stdio (stderr -> /dev/null) and, if
@@ -265,6 +272,30 @@ static int wait_status_ge(const char *key, long long min, int limit_ms)
         sleep_ms(50);
     }
     fprintf(stderr, "  status %s=%lld, wanted >= %lld\n", key, status_num(key), min);
+    return 0;
+}
+
+/* 1 if any analysis.<diag>.reason in the status file contains sub. */
+static int reason_has(const char *sub)
+{
+    static const char *const keys[] = {"analysis.SOIL_DRYING.reason",
+                                       "analysis.HEAT_STRESS.reason",
+                                       "analysis.SENSOR_SUSPECT.reason"};
+    for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++)
+        if (strstr(status_get(keys[i]), sub))
+            return 1;
+    return 0;
+}
+
+static int wait_reason(const char *sub, int limit_ms)
+{
+    for (int waited = 0; waited <= limit_ms; waited += 50) {
+        if (reason_has(sub))
+            return 1;
+        sleep_ms(50);
+    }
+    fprintf(stderr, "  no analysis reason contains \"%s\" (SENSOR_SUSPECT: %s)\n", sub,
+            status_get("analysis.SENSOR_SUSPECT.reason"));
     return 0;
 }
 
@@ -539,6 +570,10 @@ static void test_raw_client_bad_packets(void)
     }
     CHECK(closed);
     CHECK(log_count("protocol error: connection from pid") == 1);
+    /* the hub closed it itself: not evidence that a worker process died */
+    sleep_ms(1500); /* a tick or more, so a wrong report would show */
+    CHECK_EQ_INT(log_count("last connection ended"), 0);
+    CHECK(!reason_has("process down"));
     close(c);
     close(u);
 
@@ -584,11 +619,15 @@ static void test_overlapping_connections(void)
 }
 
 /* An injected unplug (appended to events.txt the way the CLI will) makes
- * the SOIL worker send FAULT records: the hub goes OK -> FAULT -> OK. */
+ * the SOIL worker send FAULT records: the hub goes OK -> FAULT -> OK.
+ * SOIL samples every 3 s here: a wrong "process down" (which lasts until
+ * the next record) then stays in the analysis report for ~3 ticks, so
+ * polling every 50 ms through the whole window must see it. */
+#define FLT_SOIL_MS 3000u
 static void test_fault_via_events(void)
 {
     fresh_dir("hubflt");
-    write_conf();
+    write_conf_soil_ms(FLT_SOIL_MS);
     char ev[512];
     path_in(ev, sizeof ev, EVFILE_NAME);
     CHECK(evfile_create(ev) == 0);
@@ -602,17 +641,71 @@ static void test_fault_via_events(void)
     memset(&e, 0, sizeof e);
     e.type = SIM_EV_UNPLUG;
     e.target = GH_SENSOR_SOIL;
-    e.start_s = floor(now_sim) + 2.0 * SPEED; /* 2 wall s ahead */
-    e.end_s = e.start_s + 4.0 * SPEED;        /* 4 wall s long  */
+    e.start_s = floor(now_sim) + 2.0 * SPEED; /* 2 wall s ahead              */
+    e.end_s = e.start_s + 10.0 * SPEED;       /* 10 wall s: ~3 FAULT records */
     CHECK(evfile_append(ev, &e) == 0);
 
-    CHECK(wait_status_eq("sensor.SOIL.state", "FAULT", 15000));
-    CHECK(strcmp(status_get("sensor.SOIL.last_status"), "FAULT") == 0);
-    CHECK(strcmp(status_get("sensor.SOIL.soil_pct"), "nan") == 0);
-    CHECK(wait_status_eq("sensor.SOIL.state", "OK", 15000));
+    /* Poll every 50 ms from the append until SOIL is OK again after its
+     * FAULT. The analysis sees the FAULT records themselves; the worker
+     * process is alive, so no report may ever say "process down". */
+    int said_down = 0, said_fault = 0, was_fault = 0, back = 0;
+    for (int waited = 0; waited <= 40000 && !back; waited += 50) {
+        said_down |= reason_has("process down");
+        said_fault |= reason_has("SOIL reports FAULT");
+        const char *st = status_get("sensor.SOIL.state");
+        if (strcmp(st, "FAULT") == 0 && !was_fault) {
+            was_fault = 1;
+            CHECK(strcmp(status_get("sensor.SOIL.last_status"), "FAULT") == 0);
+            CHECK(strcmp(status_get("sensor.SOIL.soil_pct"), "nan") == 0);
+        }
+        back = was_fault && strcmp(st, "OK") == 0;
+        sleep_ms(50);
+    }
+    CHECK(was_fault);
+    CHECK(back);
+    CHECK(said_fault);
+    CHECK(!said_down);
+    CHECK(!reason_has("process down"));
+    CHECK_EQ_INT(log_count("last connection ended"), 0);
     CHECK(log_count("SOIL health OK -> FAULT") == 1);
     CHECK(log_count("SOIL health FAULT -> OK") == 1);
     CHECK_EQ_INT(status_num("sensor.SOIL.stale_events"), 0);
+    CHECK_EQ_INT(stop(w), 0);
+    CHECK_EQ_INT(stop(hub), 0);
+    tmp_rm_rf(g_dir);
+}
+
+/* kill -9 the SOIL worker: its only connection ends by EOF, so the
+ * analysis says "process down" until the new worker's first record. */
+static void test_kill9_sensor_process_down(void)
+{
+    fresh_dir("hubdown");
+    write_conf();
+    pid_t hub = spawn_hub();
+    CHECK(wait_hub_up());
+    pid_t w = spawn_sensor("SOIL");
+    CHECK(wait_status_eq("sensor.SOIL.state", "OK", 15000));
+    CHECK(wait_status_ge("sensor.SOIL.records", 3, 10000));
+    CHECK(!reason_has("process down"));
+
+    kill(w, SIGKILL);
+    CHECK_EQ_INT(wait_exit(w, 5000), -SIGKILL);
+    CHECK(wait_log("SOIL: last connection ended (EOF)", 5000));
+    CHECK(wait_reason("SOIL process down", 5000));
+    sleep_ms(1500); /* still down while no new process sends anything */
+    CHECK(reason_has("SOIL process down"));
+    CHECK_EQ_INT(log_count("last connection ended"), 1);
+
+    long long before = status_num("sensor.SOIL.records");
+    w = spawn_sensor("SOIL");
+    CHECK(wait_status_ge("sensor.SOIL.records", before + 1, 15000));
+    int cleared = 0;
+    for (int waited = 0; waited <= 5000 && !cleared; waited += 50) {
+        cleared = !reason_has("process down");
+        if (!cleared)
+            sleep_ms(50);
+    }
+    CHECK(cleared);
     CHECK_EQ_INT(stop(w), 0);
     CHECK_EQ_INT(stop(hub), 0);
     tmp_rm_rf(g_dir);
@@ -862,6 +955,7 @@ int main(int argc, char **argv)
     RUN(test_raw_client_bad_packets);
     RUN(test_overlapping_connections);
     RUN(test_fault_via_events);
+    RUN(test_kill9_sensor_process_down);
     RUN(test_staleness_sigstop);
     RUN(test_store_failure);
     RUN(test_kill9_restart);

@@ -73,9 +73,31 @@ static void test_long_message_truncated_with_newline(void)
     log_close();
     read_back();
     size_t n = strlen(g_contents);
-    CHECK(n > 0 && n <= 1024);
+    CHECK(sizeof big > LOG_LINE_MAX); /* the test really overflows the cap */
+    CHECK(n > 0 && n <= LOG_LINE_MAX);
     CHECK(n > 0 && g_contents[n - 1] == '\n');
     CHECK(strchr(g_contents, '\n') == g_contents + n - 1); /* exactly one line */
+}
+
+/* A 1700-byte message (longer than a worst-case supervisor heartbeat line)
+ * is not cut: its last bytes arrive, then one newline. */
+static void test_1700_byte_message_intact(void)
+{
+    char big[1701];
+    memset(big, 'y', sizeof big - 1);
+    memcpy(big + sizeof big - 1 - 8, "LASTFLD!", 8);
+    big[sizeof big - 1] = '\0';
+    if (truncate(g_path, 0) != 0)
+        perror("truncate");
+    CHECK_EQ_INT(log_init("big", g_path), 0);
+    log_set_stderr(0);
+    LOG_INFO("%s", big);
+    log_close();
+    read_back();
+    size_t n = strlen(g_contents);
+    CHECK(n > 1700);
+    CHECK(n >= 10 && strcmp(g_contents + n - 9, "LASTFLD!\n") == 0);
+    CHECK(strchr(g_contents, '\n') == g_contents + n - 1);
 }
 
 static void test_open_failure_reported(void)
@@ -102,6 +124,7 @@ int main(void)
     RUN(test_line_format_and_label);
     RUN(test_log_errno_preserves_errno);
     RUN(test_long_message_truncated_with_newline);
+    RUN(test_1700_byte_message_intact);
     RUN(test_open_failure_reported);
 
     if (unlink(g_path) != 0)

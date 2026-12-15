@@ -12,6 +12,7 @@
  *   sup_policy.c   exit classification, backoff, restart-storm limit, speed margin
  *   sup_spawn.c    pipe2 + fork + child fd hygiene + execve
  *   sup_proc.c     /proc readers (RSS, CPU ticks) and the hub status file
+ *   sup_hbline.c   the heartbeat line's text, with truncation detection
  *   supervisor.c   the process: options, run dir, signals, poll loop, shutdown */
 #ifndef GH_SUPERVISOR_H
 #define GH_SUPERVISOR_H
@@ -115,6 +116,44 @@ int sup_speed_margin_ok(uint32_t speed, uint64_t hours, uint64_t elapsed_s);
 
 /* "RUNNING", "BACKOFF", "FAILED-BACKOFF", ... */
 const char *sup_state_name(enum sup_state s);
+
+/* ----------------------------------------------------------- sup_hbline.c */
+
+/* The first heartbeat line, as pure formatting (no I/O), so a test can
+ * check that a worst-case line is never cut. Worst case: ~220 bytes per
+ * child (u64 counters, FAILED-BACKOFF, code=-2147483648, long rss/cpu), so
+ * 320 leaves room; 4 children + ~230 bytes of totals stay below
+ * SUP_HB_LINE_MAX, which stays below log.h's LOG_LINE_MAX. */
+#define SUP_HB_CHILD_MAX 320  /* one child's part of the line          */
+#define SUP_HB_LINE_MAX 1536  /* the whole message, without log prefix */
+
+struct sup_hb_child {
+    const char *name;      /* "hub", "SOIL", ...                            */
+    long pid;              /* <= 0: no process; pid, rss and cpu print "-"  */
+    enum sup_state state;
+    uint64_t restarts, deaths, hung;
+    const char *last_exit; /* "-", "code=N" or "sig=N"                      */
+    long rss_kb;           /* -1 if /proc could not be read                 */
+    long long cpu_ticks;   /* -1 likewise                                   */
+};
+
+struct sup_hb_totals {
+    uint64_t uptime_s;
+    long sup_pid, sup_rss_kb;
+    uint64_t deaths, restarts, hung, sigkills;
+};
+
+/* One child: "<name> pid=.. alive=.. state=.. restarts=.. deaths=.. hung=..
+ * last_exit=.. rss_kb=.. cpu_ticks=..". cap >= 1. 0, or -1 if it was cut
+ * (out then holds a NUL-terminated prefix). */
+int sup_hb_child_fmt(char *out, size_t cap, const struct sup_hb_child *c);
+
+/* "heartbeat: uptime_s=.. ... sigkills_total=.. | <child 0> | ... | <child n-1>",
+ * each child formatted in SUP_HB_CHILD_MAX bytes. cap >= 1. Returns how
+ * many pieces were cut (0: the line is complete); out is always
+ * NUL-terminated. */
+int sup_hb_line_fmt(char *out, size_t cap, const struct sup_hb_totals *t,
+                    const struct sup_hb_child *ch, int n);
 
 /* ------------------------------------------------------------ sup_spawn.c */
 

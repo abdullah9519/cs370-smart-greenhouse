@@ -204,13 +204,16 @@ caller can rely on:
 - `tick` may come at any rate; about 1 Hz is assumed for the timing claims.
 - No allocation: memory is fixed at build time.
 
-**Additions — Proposed (B3), pending Awwad.** Items 2–5 are additive and
+**Additions — Proposed (B3); item 1 Accepted by Awwad (2026-12-14), items
+2–5 pending Awwad.** Items 2–5 are additive and
 optional: a hub that uses only the six calls above still works.
-1. **Startup grace** (behavior, not API). A sensor **never seen** since
+1. *Accepted by Awwad (2026-12-14).* **Startup grace** (behavior, not API). A sensor **never seen** since
    `init` stays UNKNOWN (its diagnoses degraded, no SUSPECT ALERT) until
    `max(10 periods, 60 s + 1 period)` of wall time after the first tick;
-   then it becomes STALE (SUSPECT ALERT). The 60 s matches the sim.conf
-   epoch lead (§3), and the period covers the worker's connect backoff.
+   then it becomes STALE (SUSPECT ALERT). The supervisor puts the sim.conf
+   epoch 3 s ahead (`SUP_EPOCH_AHEAD_NS`), well inside the 60 s, which is
+   the most a worker accepts (§3); the period covers the worker's connect
+   backoff.
    **Ask Awwad:** the hub's start order, and whether 60 s is enough. The
    exact value is `TH_STARTUP_GRACE_WALL_S` in
    `src/analysis/analysis_internal.h`.
@@ -244,12 +247,27 @@ $GH_RUN_DIR/
   sim.conf        run configuration for the SIMULATED sensor workers (below)
   events.txt      shared, append-only list of injected events (below)
   supervisor.lock flock(LOCK_EX|LOCK_NB) held by the one supervisor of this
-                  run dir (proposed by Awwad, pending Abdullah)
+                  run dir (proposed by Awwad; Accepted by Abdullah (2026-12-14))
   data/           custom storage layer (Mechanism D) segment files
   logs/           one <component>.log per process (hub.log, supervisor.log,
                   sensor-soil.log, sensor-climate.log, sensor-light.log),
                   appended, O_APPEND
 ```
+
+**Soak files** (*Proposed by Awwad (2026-12-14), pending Abdullah*). These are
+written only by `scripts/soak` and are never read by the system's processes:
+- `soak_meta.txt` (run_soak.sh): key=value. It holds the git hash, the dirty flag,
+  host, start time, hours, compress/speed, heartbeat interval, the run dir's
+  filesystem type, the load average at start, and the supervisor and inject.py pids.
+- `injections.log` (inject.py): the ground truth of the fault schedule. It is
+  append-only, with one fsynced tab-separated line per action (`wall_iso wall_ns
+  sim_s step action target result details`).
+- `supervisor.stdout`, `inject.stdout`: the nohup'd stdout/stderr.
+- `soak_report.md`, `heartbeats.csv`, `rss.png`, `records.png` (check_soak.py).
+
+inject.py appends to `events.txt` by the evfile_append rules below (there is no
+CLI yet). Because it cannot run the admission check, it verifies that every
+worker logs `events.txt line N applied`.
 
 **status file.** Written by the hub to `status.tmp` then `rename()`d over
 `status`, so readers (CLI, soak checker) never see a partial file. Always
@@ -471,7 +489,7 @@ in his review of this change.* Code: `include/sensor.h`,
   errors: first, then one a minute with a suppressed count).
 
 ### Hub process (gh_hub)
-*Proposed (M3 hub) by Awwad, pending Abdullah.* Code: `include/hub.h`,
+*Proposed (M3 hub) by Awwad. Accepted by Abdullah (2026-12-14).* Code: `include/hub.h`,
 `src/hub/`, binary `build/bin/gh_hub`.
 
 - **Invocation.** `gh_hub` (no arguments). Env `GH_RUN_DIR` (default
@@ -509,10 +527,21 @@ in his review of this change.* Code: `include/sensor.h`,
     3 × 1 s alone, three misses in a row (~2.7% per slot) would flap the
     health about once a minute.
   - Before the first record, staleness is counted from hub start.
-  - `analysis_sensor_health` is called only when this state changes. A new
-    connection or worker never sets OK by itself.
+  - A new connection or worker never sets OK by itself.
+  - This health is the hub's own (logs, `sensor.<S>.state`). It is **not**
+    forwarded to the analysis, which sees record status through
+    `analysis_feed` and judges staleness itself (§2).
   - The hub cannot see worker heartbeats, so it reports silence as staleness
     only. Deciding that a worker is hung is the supervisor's job.
+- **Process down → analysis** (§2). The hub calls
+  `analysis_sensor_health(s, FAULT)` only when the **last** open connection
+  bound to sensor `s` is ended by the peer (EOF, ECONNRESET or another recv
+  error), and logs `<S>: last connection ended (<why>): analysis marks the
+  sensor process down until its next record`. It never calls it for a
+  connection it closes itself (protocol error, shutdown), for FAULT records,
+  or for staleness, and it never sends OK or DEGRADED. A worker that drops
+  and reopens its uplink without dying also counts as down until its next
+  record (at most the uplink backoff).
 - **Heartbeat.** Same rules as the workers (`GH_HEARTBEAT_FD` checks, EPIPE or
   parent change → clean exit 0), one byte per 1 s tick.
 - **Accept errors.** On EMFILE/ENFILE (or any other persistent `accept4`
@@ -560,7 +589,7 @@ reopen of this hub process. Reasons are made single-line (control
 characters become spaces).
 
 ### Supervisor process (gh_supervisor)
-*Proposed (M3 supervisor) by Awwad, pending Abdullah.* Code:
+*Proposed (M3 supervisor) by Awwad. Accepted by Abdullah (2026-12-14).* Code:
 `include/supervisor.h`, `src/supervisor/`, binary `build/bin/gh_supervisor`.
 
 - **Invocation.**
@@ -642,7 +671,10 @@ characters become spaces).
   - Every `GH_SUP_HEARTBEAT_SEC`, two lines:
     - each child's pid, alive, state, restarts, deaths, hung kills, last
       exit, `rss_kb` (VmRSS) and `cpu_ticks` (utime+stime), plus the
-      supervisor's own `rss_kb` and totals;
+      supervisor's own `rss_kb` and totals. The line is never cut silently:
+      its worst case (every counter at its maximum, ~1150 bytes) fits the
+      buffers, and a cut would be counted (`hb_lines_cut=` in the
+      `orderly shutdown` line, one WARN on the first);
     - from the hub's status file: its age, each sensor's
       state/records/stale, and the store state and counters.
   - The final `orderly shutdown` line.

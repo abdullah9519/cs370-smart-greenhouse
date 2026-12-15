@@ -1,5 +1,9 @@
 /* test_supervisor_unit.c - the supervisor's pure restart policy and speed
- * margin, driven by a fake clock. No processes. */
+ * margin, driven by a fake clock, and its heartbeat line text. No processes. */
+#include <limits.h>
+#include <stdio.h>
+#include <string.h>
+
 #include "runner.h"
 #include "supervisor.h"
 
@@ -214,6 +218,94 @@ static void test_names(void)
     CHECK(sup_state_name((enum sup_state)99)[0] == 'I');
 }
 
+/* ------------------------------------------------------ heartbeat line */
+
+/* Largest value of every field: the longest line the supervisor can log. */
+static struct sup_hb_child worst_child(const char *name)
+{
+    return (struct sup_hb_child){.name = name,
+                                 .pid = LONG_MAX,
+                                 .state = SUP_ST_FAILED_BACKOFF,
+                                 .restarts = UINT64_MAX,
+                                 .deaths = UINT64_MAX,
+                                 .hung = UINT64_MAX,
+                                 .last_exit = "code=-2147483648",
+                                 .rss_kb = LONG_MAX,
+                                 .cpu_ticks = LLONG_MAX};
+}
+
+static const struct sup_hb_totals WORST_TOT = {UINT64_MAX, LONG_MAX,   LONG_MAX,  UINT64_MAX,
+                                               UINT64_MAX, UINT64_MAX, UINT64_MAX};
+
+static int ends_with(const char *s, const char *suf)
+{
+    size_t a = strlen(s), b = strlen(suf);
+    return a >= b && strcmp(s + a - b, suf) == 0;
+}
+
+/* All four children at their longest: nothing is cut, and the line ends
+ * with LIGHT's last field complete. */
+static void test_hb_line_worst_case_intact(void)
+{
+    struct sup_hb_child ch[4] = {worst_child("hub"), worst_child("SOIL"),
+                                 worst_child("CLIMATE"), worst_child("LIGHT")};
+    static char line[SUP_HB_LINE_MAX];
+    CHECK_EQ_INT(sup_hb_line_fmt(line, sizeof line, &WORST_TOT, ch, 4), 0);
+    size_t n = strlen(line);
+    printf("    (worst-case heartbeat message: %zu bytes, limit %d)\n", n, SUP_HB_LINE_MAX);
+    CHECK(n < sizeof line - 1);
+    CHECK(ends_with(line, " | LIGHT pid=9223372036854775807 alive=1 state=FAILED-BACKOFF "
+                          "restarts=18446744073709551615 deaths=18446744073709551615 "
+                          "hung=18446744073709551615 last_exit=code=-2147483648 "
+                          "rss_kb=9223372036854775807 cpu_ticks=9223372036854775807"));
+    CHECK(strstr(line, "heartbeat: uptime_s=18446744073709551615 ") == line);
+    CHECK(strstr(line, " sigkills_total=18446744073709551615 | hub pid=") != NULL);
+}
+
+/* The old 160-byte child buffer could not hold a worst-case child; the cut
+ * is now reported, and the 320-byte one holds it. */
+static void test_hb_child_cut_detected(void)
+{
+    struct sup_hb_child c = worst_child("CLIMATE");
+    char small[160], big[SUP_HB_CHILD_MAX];
+    CHECK_EQ_INT(sup_hb_child_fmt(small, sizeof small, &c), -1);
+    CHECK_EQ_INT(strlen(small), sizeof small - 1); /* NUL-terminated prefix */
+    CHECK_EQ_INT(sup_hb_child_fmt(big, sizeof big, &c), 0);
+    CHECK(ends_with(big, "cpu_ticks=9223372036854775807"));
+
+    /* a line buffer too small: the cut pieces are counted */
+    struct sup_hb_child ch[4] = {c, c, c, c};
+    char line[600];
+    int cut = sup_hb_line_fmt(line, sizeof line, &WORST_TOT, ch, 4);
+    CHECK(cut >= 2); /* at least the third and fourth children */
+    CHECK(strlen(line) == sizeof line - 1);
+    char tiny[1];
+    CHECK_EQ_INT(sup_hb_line_fmt(tiny, sizeof tiny, &WORST_TOT, ch, 4), 5);
+    CHECK(tiny[0] == '\0');
+}
+
+/* Exact text, same as before the formatter was split out; no process
+ * prints "-" for pid, rss and cpu. */
+static void test_hb_line_exact(void)
+{
+    struct sup_hb_child ch[2] = {
+        {"hub", 4242, SUP_ST_RUNNING, 1, 1, 0, "sig=9", 2048, 17},
+        {"SOIL", 0, SUP_ST_BACKOFF, 0, 2, 1, "code=1", -1, -1},
+    };
+    struct sup_hb_totals t = {61, 4000, 1500, 3, 1, 1, 2};
+    char line[SUP_HB_LINE_MAX];
+    CHECK_EQ_INT(sup_hb_line_fmt(line, sizeof line, &t, ch, 2), 0);
+    CHECK(strcmp(line, "heartbeat: uptime_s=61 sup_pid=4000 sup_rss_kb=1500 deaths_total=3 "
+                       "restarts_total=1 hung_total=1 sigkills_total=2"
+                       " | hub pid=4242 alive=1 state=RUNNING restarts=1 deaths=1 hung=0 "
+                       "last_exit=sig=9 rss_kb=2048 cpu_ticks=17"
+                       " | SOIL pid=- alive=0 state=BACKOFF restarts=0 deaths=2 hung=1 "
+                       "last_exit=code=1 rss_kb=- cpu_ticks=-") == 0);
+    ch[0].rss_kb = -1; /* /proc unreadable while running: -1, as before */
+    CHECK_EQ_INT(sup_hb_line_fmt(line, sizeof line, &t, ch, 1), 0);
+    CHECK(ends_with(line, "rss_kb=-1 cpu_ticks=17"));
+}
+
 int main(void)
 {
     RUN(test_classify);
@@ -225,5 +317,8 @@ int main(void)
     RUN(test_stable_plain);
     RUN(test_speed_margin);
     RUN(test_names);
+    RUN(test_hb_line_worst_case_intact);
+    RUN(test_hb_child_cut_detected);
+    RUN(test_hb_line_exact);
     return TEST_REPORT();
 }

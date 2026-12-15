@@ -166,7 +166,8 @@ static void health_changed(struct hub *h, int s, const struct hub_hev *ev, const
     else
         LOG_WARN("%s health %s -> %s (%s)", sname(s), hub_health_name(ev->prev),
                  hub_health_name(eff), cause);
-    analysis_sensor_health((enum gh_sensor)s, (enum gh_status)eff);
+    /* Not forwarded to the analysis: it sees record status through
+     * analysis_feed and judges staleness itself (CONTRACT §2). */
 }
 
 /* ---------------------------------------------------------- connections */
@@ -184,6 +185,26 @@ static void close_conn(struct hub *h, struct hub_conn *c, const char *why)
         log_errno("close(connection)");
     hub_conn_reset(c);
     (void)h;
+}
+
+/* The peer ended the connection (EOF, reset, recv error). If it was the
+ * last open connection bound to its sensor, the hub's best evidence is
+ * that the worker process is gone: tell the analysis (CONTRACT §2), which
+ * marks the sensor DOWN until its next record. Connections the hub closes
+ * itself (protocol error, shutdown) do not come here. */
+static void peer_gone(struct hub *h, struct hub_conn *c, const char *why)
+{
+    int s = c->sensor;
+    close_conn(h, c, why);
+    if (s < 0)
+        return;
+    for (int i = 0; i < HUB_MAX_CONNS; i++)
+        if (h->conns[i].fd >= 0 && h->conns[i].sensor == s)
+            return; /* another connection (e.g. the new worker) still serves s */
+    LOG_INFO("%s: last connection ended (%s): analysis marks the sensor process down until "
+             "its next record",
+             sname(s), why);
+    analysis_sensor_health((enum gh_sensor)s, GH_STATUS_FAULT);
 }
 
 static void on_record(struct hub *h, struct hub_conn *c, const struct gh_msg *m, uint64_t now)
@@ -228,15 +249,15 @@ static void drain(struct hub *h, struct hub_conn *c, uint64_t now)
             if (errno == EAGAIN || errno == EWOULDBLOCK)
                 return;
             if (errno == ECONNRESET) {
-                close_conn(h, c, "connection reset");
+                peer_gone(h, c, "connection reset");
                 return;
             }
             log_errno("recv(connection)");
-            close_conn(h, c, "recv error");
+            peer_gone(h, c, "recv error");
             return;
         }
         if (n == 0) {
-            close_conn(h, c, "EOF");
+            peer_gone(h, c, "EOF");
             return;
         }
         struct gh_msg m;
@@ -642,10 +663,6 @@ static int hub_body(struct hub *h, int argc, char **argv)
     h->hb_fd = hb;
     h->parent_pid = hb >= 0 ? getppid() : 0;
 
-    h->acfg.speed = h->conf.speed;
-    for (int i = 0; i < GH_SENSOR_COUNT; i++)
-        h->acfg.period_ms[i] = h->conf.period_ms[i];
-
     struct gh_store_cfg scfg;
     gh_store_cfg_default(&scfg);
     char data[HUB_PATH_MAX + 16];
@@ -679,15 +696,21 @@ static int hub_body(struct hub *h, int argc, char **argv)
         shutdown_hub(h, "configuration error");
         return HUB_EXIT_CONFIG;
     }
-    if (analysis_init() != 0) {
+    /* The analysis gets the same run settings as the hub: sim.conf, or the
+     * defaults when there is none. */
+    struct gh_analysis_cfg acfg;
+    acfg.backend = h->conf.backend;
+    acfg.speed = h->conf.speed;
+    for (int i = 0; i < GH_SENSOR_COUNT; i++)
+        acfg.period_ms[i] = h->conf.period_ms[i];
+    if (analysis_init(&acfg) != 0) {
         LOG_ERROR("analysis_init failed");
         shutdown_hub(h, "analysis_init failed");
         return HUB_EXIT_FAILURE;
     }
-    LOG_INFO("listening on %s; analysis configuration kept for analysis_init(cfg): speed=%u "
-             "period_ms=%u/%u/%u (the current analysis_init() takes none)",
-             h->sock_path, h->acfg.speed, h->acfg.period_ms[0], h->acfg.period_ms[1],
-             h->acfg.period_ms[2]);
+    LOG_INFO("listening on %s; analysis started backend=%s speed=%u period_ms=%u/%u/%u",
+             h->sock_path, gh_backend_name(acfg.backend), acfg.speed, acfg.period_ms[0],
+             acfg.period_ms[1], acfg.period_ms[2]);
     for (int i = 0; i < GH_SENSOR_COUNT; i++)
         hub_health_init(&h->sensors[i].health, h->conf.period_ms[i], h->stale_min_ms, now);
     h->next_stats_ns = now + HUB_STATS_INTERVAL_NS;

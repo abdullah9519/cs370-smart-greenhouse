@@ -11,6 +11,11 @@
 
 enum log_level { LOG_LVL_DEBUG = 0, LOG_LVL_INFO, LOG_LVL_WARN, LOG_LVL_ERROR };
 
+/* Longest line, prefix and newline included. A longer message is cut and
+ * still ends with exactly one newline. Callers that must not be cut (the
+ * supervisor heartbeat line) check their size against this. */
+#define LOG_LINE_MAX 2048
+
 /* component: short name shown in every line (copied, truncated to 31 chars).
  * path: log file opened O_APPEND|O_CREAT, or NULL for stderr only.
  * Returns 0, or -1 if the file could not be opened (logging then continues
