@@ -227,7 +227,7 @@ The agent caught this itself before committing, so it isn't a diff I rejected. I
 it as a review: I checked the final Makefile and confirmed the flags myself. My takeaway
 is to read Makefile and tool-flag changes in every diff, not only the C code.
 
-Verified by Awwad: Verified by Awwad: checked Makefile line 26 on 2026-12-12; memcheck uses
+Verified by Awwad: checked Makefile line 26 on 2026-12-12; memcheck uses
 `--leak-check=full --error-exitcode=1 --quiet`. `--quiet` only hides valgrind's banner
 and summary on clean runs; errors and leaks still print and still fail the build, so
 the check isn't weakened.
@@ -1627,7 +1627,15 @@ ed8f144 M3: hub: tell analysis only that a sensor's last connection ended
 ```
 
 ### My judgment
-[NOT RECORDED — Awwad]
+A passing test proves nothing until it fails on broken code. The unplug test passed on
+the old hub because with 200 ms periods the wrong "process down" lasted less than one
+poll before the next FAULT record cleared it. Rerunning it against the old code showed
+that, and the 3000 ms period made it catch the bug (`!said_down` fails on the old hub).
+It also made the meaning precise: "process down" really means "the sensor's last
+connection ended", and the hub is the right place to decide that, because it is the
+only process that sees the connections. The agent also found that raising the
+heartbeat buffer to 320 alone would not be enough, since log.c cut every line at 1024
+bytes, so the fix had to be in both places.
 
 ### What changed
 - `0fcab13`: `include/hub.h`, `src/hub/hub.c` (`analysis_init(&cfg)` from sim.conf;
@@ -1640,9 +1648,11 @@ ed8f144 M3: hub: tell analysis only that a sensor's last connection ended
   `tests/test_supervisor_unit.c`, `tests/test_log.c`, CONTRACT Supervisor process.
 - `2fefb57`: CONTRACT acceptance markers only.
 - The review list for Abdullah was given in the session, not committed.
-- The agent did not push; I said I would push after checking. Who pushed and when:
-  [NOT RECORDED]. `git branch -r --contains 2fefb57` now lists `origin/abdullah-b3`
-  and `origin/main`.
+- The agent did not push; I said I would push after checking. I (Awwad) pushed the
+  four commits to `abdullah-b3` on 2026-12-14 21:31, after rebasing on Abdullah's
+  `59ad255` (`git push`). At 22:41 I fast-forwarded main to `929ba16`
+  (`git switch main && git pull && git merge --ff-only a5-soak && git push`), which
+  merged PR #5.
 - Raw transcripts: `process/awwad/transcripts/9d8d6540-ddd4-48fd-8654-8b6d7bd1b283.jsonl`
   and `e2574fb7-0ad8-4a3c-9953-e4d77aa7d171.jsonl`.
 
@@ -1797,10 +1807,26 @@ bin_dir=/tmp/C836936906-soak-src/build/bin
 ```
 2026-12-15T05:42:27.752Z INFO  supervisor[3975870] [SIMULATED] startup: gh_supervisor 0.3.0 (M3) git=929ba16b3c7d pid=3975870 run_dir=/tmp/C836936906-gh-soak-2026-12-14/run backend=SIMULATED scenario=normal seed=0 speed=1 hours=15 mode=new-run ...
 ```
-Who ran the clone and the start command, and the exact commands: [NOT RECORDED].
+I started it myself at 22:42 in my terminal:
+```
+git clone --branch main <repo> /tmp/$USER-soak-src
+cd /tmp/$USER-soak-src
+make -j8
+git status --porcelain        # empty
+scripts/soak/run_soak.sh /tmp/$USER-gh-soak-$(date +%F)/run 15
+```
+Then I checked `ps` and the supervisor log, and reconnected to confirm the run
+survives logout (the same 6 pids).
 
 ### My judgment
-[NOT RECORDED — Awwad]
+Both schedule questions were about evidence, not code. A hub kill at +7 h would have
+reset the analysis and logged a heat recovery that never happened, and +10 °C at
+simulated 5 a.m. would have been a fault nobody detects. In both cases the soak log
+would have shown something untrue. The dev runs found the worst bug before the real
+soak: an inject.py crash would have left the supervisor running forever, with no
+orderly end. Running the real soak from a separate clone means my own rebuilds during
+the night can't break the supervisor's restarts. 15 hours is less than the spec's 48;
+we report the real number with the raw logs instead of claiming more.
 
 ### What changed
 - `929ba16`: `scripts/soak/run_soak.sh`, `inject.py`, `check_soak.py` (new),
@@ -1811,4 +1837,7 @@ Who ran the clone and the start command, and the exact commands: [NOT RECORDED].
   pid 3975883), 15 h, from the `929ba16` clone in `/tmp/C836936906-soak-src`. The
   clone is separate so the supervisor's restarts never use binaries I rebuild in my
   working tree. Its result is not in this episode.
+- 15 h, not 48 h: the submission deadline had already passed; Abdullah and I agreed
+  to run a real speed-1 soak for ~15 h and report the actual hours with the raw logs.
+  The 48 h requirement is listed as a limitation in EVALUATION.md.
 - Raw transcript: `process/awwad/transcripts/67e485cf-9386-463e-80eb-ae182f5b0629.jsonl`.
