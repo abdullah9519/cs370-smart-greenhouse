@@ -190,3 +190,66 @@ Owner: Abdullah. Full design: `docs/ANALYSIS.md`.
   static struct) and does no I/O except logging. All decision thresholds
   are in `src/analysis/analysis_internal.h`.
 
+## 7. Failure modes
+
+Columns: what fails, how it is detected, what the system does, how it
+recovers, and what the log shows. Behavior marked *(tested)* has a unit or
+process test. No row has been seen in a 48-hour soak yet (§8, §12). Rows
+for the store, hub and supervisor are **Awwad to review**.
+
+### Sensor workers and the supervisor (Awwad to review)
+
+| Failure | Detected by | System does | Recovers | Log shows |
+|---|---|---|---|---|
+| Sensor process killed (kill -9) or crashes | Supervisor: heartbeat EOF on its pipe, then `waitpid` (SIGCHLD via signalfd). The hub only sees the connection close. It does **not** call `analysis_sensor_health(s, FAULT)` (see §12) | Other processes keep running. If the sensor stays silent past the stale limit, the hub marks it stale (DEGRADED). The analysis then marks it STALE, and `SENSOR_SUSPECT` goes to ALERT | Restart after a backoff of 1, 2, 4 … 60 s. The new process's seq restarts at 0 *(tested: `test_kill9_each_child`)* | supervisor: `heartbeat EOF`, `<name> pid=N killed by signal 9`, `restarting <name> in <ms>`, `spawned`. hub: the connection closing, then a new connection marked as a new worker process; `data stale` / `data RECOVERED` if the gap was long enough |
+| Sensor process hung | No heartbeat byte for 5 s | SIGTERM, then SIGKILL 2 s later | Restarted as above *(tested: `test_sigstop_hung`)* | `<name> pid=N hung: no heartbeat for … ms`, `restarting …` |
+| Restart storm (> 5 deaths in 120 s) | Supervisor death count | That child becomes FAILED-BACKOFF and is retried every 60 s. The other children keep running | A child that stays up 60 s resets its backoff; `RECOVERED` is logged *(tested: `test_storm_limit`)* | `FAILED-BACKOFF`, later `RECOVERED` |
+| Configuration error (exit 2) | Exit code | FAILED-CONFIG, retried at most every 300 s, never in a tight loop | When the configuration is fixed *(tested: `test_exit2_no_loop`)* | `FAILED-CONFIG` with the exit code |
+| Simulated timeline exhausted (exit 3, past 400 simulated days) | Exit code | DONE, never restarted. `--speed`/`--hours` combinations that would reach 390 days are refused at start | None needed *(tested: `test_exit3_never`, `test_speed_margin_refused`)* | `DONE` |
+| Supervisor dies | Children: EPIPE on the heartbeat write, or `getppid()` changes | All children exit 0 on their own, so no orphans are left | `gh_supervisor --continue` resumes the same run (same `sim.conf` and `events.txt`) *(tested: `test_supervisor_crash`, `test_continue_keeps_files`)* | Each child's last line; then a new supervisor startup line with `mode=continue` |
+| Second supervisor on the same run dir | `flock` on `supervisor.lock` | The second one exits 1 | n/a *(tested: `test_second_supervisor_refused`)* | The refusal |
+
+### IPC and hub (Awwad to review; sender side is Abdullah's)
+
+| Failure | Detected by | System does | Recovers | Log shows |
+|---|---|---|---|---|
+| Hub down or restarting | Sensor `connect`/`send` errors | Workers keep sampling and queue up to 256 records. When the queue is full, the oldest record is dropped and counted. The workers never exit because the hub is missing | Reconnect with backoff from 100 ms, doubling up to 5 s. The queue is sent oldest first. The supervisor restarts the hub like any child | sensor logs: rate-limited send/connect errors, drop counts in the 10-min stats line. supervisor: hub end and restart |
+| Hub restart loses analysis history | — (by design, no persisted analysis state) | After the restart, every sensor starts UNKNOWN with the startup grace, the 2–3 h trend windows refill, and the counters restart from 0 | Diagnoses return once their windows refill (`docs/ANALYSIS.md` §11, review m10) | hub startup line |
+| Bad packet (wrong length, magic, version, CRC, fields) | `gh_msg_decode` | Dropped and counted by error kind, under the connection's sensor. It never reaches the analysis or the store. The connection stays open | Next valid packet | Counters in `status` (`sensor.<S>.decode_errors.<kind>`) and the hub stats line |
+| Records lost in transport | seq gap within one connection | Counted (`seq_gaps`, `records_lost`) | — | `status` and the stats line |
+| Sensor silent (no records) | No record for `max(3 × period, 10 s)` (hub) / `max(10 periods, 10 s)` (analysis) | Hub health becomes DEGRADED. The analysis marks the sensor STALE, and `SENSOR_SUSPECT` goes to ALERT | First new record | hub: `data stale`, then `data RECOVERED` |
+| Second hub | `connect()` to an existing `hub.sock` succeeds | The new hub exits 1 and leaves the socket alone | n/a | The supervisor logs that another hub answers on `hub.sock` |
+| fd table full (EMFILE/ENFILE) | `accept4` error | Listener paused until the next 1 s tick, so there is no busy loop | Next tick | Counted, logged rate-limited |
+
+### Storage (Awwad to review)
+
+| Failure | Detected by | System does | Recovers | Log shows |
+|---|---|---|---|---|
+| `write` or `fsync` fails | Return value, logged with `log_errno` | Store goes FAILED. The hub keeps running without storage and counts `records_dropped_store_down`. A record whose flush failed counts as `records_uncertain`, never as dropped | Close + reopen at 1, 2, 4 … 30 s *(tested: injected faults in `test_store.c`, store fault in `test_hub.c`)* | One `STORE DEGRADED` and one `STORE RECOVERED` line per outage |
+| Crash or power cut mid-write | Recovery scan on open | Torn tail truncated. RECOVERY COMMIT written for uncommitted DATA. Mid-segment corruption is sealed, not truncated | Writing resumes at last durable `rec_no` + 1 *(tested: `test_store_crash.c`, kill -9 loop)* | Discarded bytes, last good rec_no/seq/sensor; ERROR for mid-segment corruption |
+| Disk fills over a long run | Bounded by design | Retention keeps at most 64 segments of 1 MiB | — | — |
+
+### Sensor data (analysis; owner Abdullah)
+
+| Failure | Detected by | System does | Recovers | Log shows |
+|---|---|---|---|---|
+| Sensor unplugged | Records with `status = FAULT` | `SENSOR_SUSPECT` ALERT within one tick. Diagnoses that need the sensor become `degraded` (dead reckoning for soil, held state for climate) | ≥ 10 good readings and ≥ 2 min, then OK *(tested; B5: `dropout` scenario)* | sensor log: fault window begins/ends, FAULT and OK-again transitions. hub: health transition. Analysis log: "recovered after N min (cause)" |
+| Missing samples (random loss) | Estimated loss fraction from time gaps | WATCH at ≥ 10 % loss, ALERT at ≥ 50 % | Exit at < 5 % / < 30 % (hysteresis) | Analysis transitions |
+| Stuck sensor | All channels identical for ≥ 12 readings and ≥ 10 min | ALERT. The sensor is unusable for the plant diagnoses | Recovery holdoff as above | Analysis transitions |
+| Spikes | Hampel filter with per-channel floors | Spike rejected (never reaches the features). Repeated spikes → WATCH | — | Analysis counters and transitions |
+| Drift (soil up, dew point up) | Regression slope ≥ threshold and ≥ 4 standard errors | WATCH after 30 min, ALERT after 90 min | Exit at the lower slope | Analysis transitions |
+| Out of range | Fixed physical ranges (e.g. T −40…85 °C) | Reading rejected. 5 in a row → ALERT | — | Analysis transitions |
+| Wall-clock step back > 1 s | `t_sample_ns` goes back | That sensor's history is reset and counted | Refills | Rate-limited WARN |
+
+Known gaps in this table, from B5 (`eval/b5/SUMMARY.md`): a **downward**
+soil drift, a slow soil drift and light stuck at night are not detected
+(recall 0). A downward soil drift is read as faster drying.
+
+### Shared run files (owner Abdullah: `src/sensors/evfile.c`, `simconf.c`)
+
+| Failure | Detected by | System does | Recovers | Log shows |
+|---|---|---|---|---|
+| Torn line in `events.txt` (a writer crashed) | No trailing `\n` | The next append first ends it as one invalid line, so it is never merged with the next event | — | WARN for the invalid line in every worker |
+| `events.txt` truncated, replaced or deleted during a run | Size shrinks, or the inode changes | The worker logs an ERROR and rebuilds its simulator from scratch | Same state as a freshly started worker | ERROR |
+| `sim.conf` missing or invalid / unreadable | Parse / open error | Exit 2 (no restart loop) / exit 1 (restart with backoff) | When fixed | Worker error line; supervisor FAILED-CONFIG or restart |
+
