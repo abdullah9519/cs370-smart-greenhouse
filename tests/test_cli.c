@@ -224,6 +224,45 @@ static void fx_hub_log(uint64_t now)
         exit(99);
 }
 
+/* One supervisor heartbeat round (the two lines supervisor.c logs). */
+static int hb_round(char *b, size_t cap, uint64_t t_ns, int hub_pid, int restarts)
+{
+    char t[40];
+    log_time(t_ns, t, sizeof t);
+    return snprintf(b, cap,
+                    "%s INFO  supervisor[50] [SIMULATED] heartbeat: uptime_s=600 sup_pid=50 "
+                    "sup_rss_kb=1800 deaths_total=%d restarts_total=%d hung_total=0 "
+                    "sigkills_total=0 | hub pid=%d alive=1 state=RUNNING restarts=%d deaths=%d "
+                    "hung=0 last_exit=- rss_kb=2100 cpu_ticks=40 | SOIL pid=301 alive=1 "
+                    "state=RUNNING restarts=0 deaths=0 hung=0 last_exit=- rss_kb=900 cpu_ticks=5 "
+                    "| CLIMATE pid=302 alive=1 state=RUNNING restarts=0 deaths=0 hung=0 "
+                    "last_exit=- rss_kb=900 cpu_ticks=6 | LIGHT pid=303 alive=1 state=RUNNING "
+                    "restarts=0 deaths=0 hung=0 last_exit=- rss_kb=900 cpu_ticks=7\n"
+                    "%s INFO  supervisor[50] [SIMULATED] heartbeat: hub_status age_ms=%d "
+                    "SOIL=OK records=120 stale=0 | CLIMATE=OK records=600 stale=0 | LIGHT=OK "
+                    "records=600 stale=0 | store=OK appended=1320 dropped_store_down=0 "
+                    "degraded_events=0\n",
+                    t, restarts, restarts, hub_pid, restarts, restarts, t, 400 + restarts);
+}
+
+/* logs/supervisor.log: startup at -10 min, a round at r1_ago, a newer one at
+ * r2_ago (ns before now), then `tail` (may be ""). */
+static void fx_sup_log(uint64_t now, uint64_t r1_ago, uint64_t r2_ago, const char *tail)
+{
+    fx_mkdir("logs");
+    char b[8192], t[40];
+    log_time(now - 600 * NS, t, sizeof t);
+    int n = snprintf(b, sizeof b,
+                     "%s INFO  supervisor[50] [SIMULATED] startup: gh_supervisor m3 git=abc "
+                     "pid=50 backend=SIMULATED\n",
+                     t);
+    n += hb_round(b + n, sizeof b - (size_t)n, now - r1_ago, 111, 0);
+    n += hb_round(b + n, sizeof b - (size_t)n, now - r2_ago, 222, 1);
+    n += snprintf(b + n, sizeof b - (size_t)n, "%s", tail);
+    if (n <= 0 || (size_t)n >= sizeof b || write_text("logs/supervisor.log", b) != 0)
+        exit(99);
+}
+
 /* A pid that is certainly not running: a child that has exited and been
  * reaped (pids are not reused that quickly). */
 static long dead_pid(void)
@@ -407,6 +446,77 @@ static void test_alerts_none_and_missing(void)
     fx_end();
 }
 
+/* ---- heartbeat ---- */
+
+static void test_heartbeat_latest(void)
+{
+    fx_begin("cli_hb");
+    uint64_t now = now_real();
+    fx_sup_log(now, 120 * NS, 30 * NS, "");
+    CHECK_EQ_INT(ctl("heartbeat", NULL), 0);
+    CHECK(strncmp(g_out, "DATA: SIMULATED", 15) == 0);
+    CHECK(has(g_out, "interval 60 s")); /* GH_SUP_HEARTBEAT_SEC default */
+    CHECK(has(g_out, "supervisor: uptime_s=600 sup_pid=50 sup_rss_kb=1800 deaths_total=1 "
+                     "restarts_total=1"));
+    CHECK(has(g_out, "  hub      pid=222 alive=1 state=RUNNING restarts=1"));
+    CHECK(has(g_out, "  SOIL     pid=301"));
+    CHECK(has(g_out, "  CLIMATE  pid=302"));
+    CHECK(has(g_out, "  LIGHT    pid=303"));
+    CHECK(!has(g_out, "pid=111")); /* the older round is not shown */
+    CHECK(has(g_out, "hub status (as the supervisor read it): age_ms=401 SOIL=OK"));
+    CHECK(g_err[0] == '\0');
+    fx_end();
+}
+
+static void test_heartbeat_stopped_and_stale(void)
+{
+    fx_begin("cli_hb2");
+    uint64_t now = now_real();
+    char t[40], tail[256];
+    log_time(now - 10 * NS, t, sizeof t);
+    snprintf(tail, sizeof tail,
+             "%s INFO  supervisor[50] [SIMULATED] orderly shutdown (SIGTERM): uptime_s=620\n", t);
+    fx_sup_log(now, 120 * NS, 30 * NS, tail);
+    CHECK_EQ_INT(ctl("heartbeat", NULL), 3);
+    CHECK(has(g_err, "orderly shutdown"));
+    CHECK(has(g_out, "pid=222")); /* the summary is still shown */
+
+    fx_sup_log(now, 7200 * NS, 3600 * NS, ""); /* last round 1 h ago */
+    CHECK_EQ_INT(ctl("heartbeat", NULL), 3);
+    CHECK(has(g_err, "is 3600"));
+    CHECK(has(g_err, "limit 125 s"));
+
+    fx_sup_log(now, 120 * NS, 30 * NS, ""); /* 30 s old: fine at 60 s ... */
+    CHECK_EQ_INT(ctl("heartbeat", NULL), 0);
+    setenv("GH_SUP_HEARTBEAT_SEC", "10", 1); /* ... stale at 10 s (limit 25 s) */
+    CHECK_EQ_INT(ctl("heartbeat", NULL), 3);
+    CHECK(has(g_err, "limit 25 s"));
+    unsetenv("GH_SUP_HEARTBEAT_SEC");
+    fx_end();
+}
+
+static void test_heartbeat_restarted_and_missing(void)
+{
+    fx_begin("cli_hb3");
+    CHECK_EQ_INT(ctl("heartbeat", NULL), 3);
+    CHECK(has(g_err, "no supervisor log"));
+    uint64_t now = now_real();
+    char t1[40], t2[40], tail[512];
+    log_time(now - 20 * NS, t1, sizeof t1);
+    log_time(now - 5 * NS, t2, sizeof t2);
+    snprintf(tail, sizeof tail,
+             "%s INFO  supervisor[50] [SIMULATED] orderly shutdown (SIGTERM): uptime_s=620\n"
+             "%s INFO  supervisor[60] [SIMULATED] startup: gh_supervisor m3 git=abc pid=60\n",
+             t1, t2);
+    fx_sup_log(now, 120 * NS, 30 * NS, tail);
+    CHECK_EQ_INT(ctl("heartbeat", NULL), 0); /* new supervisor, first heartbeat not due */
+    CHECK(has(g_out, "no heartbeat from it yet"));
+    CHECK_EQ_INT(write_text("logs/supervisor.log", "no heartbeat lines here\n"), 0);
+    CHECK_EQ_INT(ctl("heartbeat", NULL), 3);
+    CHECK(has(g_err, "no supervisor heartbeat"));
+    fx_end();
+}
+
 /* ---- bad arguments ---- */
 
 static void test_bad_args(void)
@@ -434,6 +544,7 @@ static void test_bad_args(void)
     CHECK_EQ_INT(ctl("alerts", "1.5", NULL), 2);
     CHECK_EQ_INT(ctl("alerts", "1", "2", NULL), 2);
     CHECK(has(g_err, "usage:"));
+    CHECK_EQ_INT(ctl("heartbeat", "now", NULL), 2);
     CHECK_EQ_INT(ctl("--help", NULL), 0);
     CHECK(has(g_out, "usage:"));
     fx_end();
@@ -442,6 +553,7 @@ static void test_bad_args(void)
 int main(void)
 {
     log_init("test_cli", NULL);
+    unsetenv("GH_SUP_HEARTBEAT_SEC");
     RUN(test_status_fresh);
     RUN(test_status_stale);
     RUN(test_status_missing);
@@ -453,6 +565,9 @@ int main(void)
     RUN(test_history_empty_and_missing);
     RUN(test_alerts);
     RUN(test_alerts_none_and_missing);
+    RUN(test_heartbeat_latest);
+    RUN(test_heartbeat_stopped_and_stale);
+    RUN(test_heartbeat_restarted_and_missing);
     RUN(test_bad_args);
     return TEST_REPORT();
 }

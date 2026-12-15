@@ -73,6 +73,8 @@ int ctl_sensor_parse(const char *name, enum gh_sensor *out);
 int ctl_load_status(const struct ctl *c, char **text, uint64_t *age_ms);
 
 int ctl_cmd_status(const struct ctl *c, int argc, char **argv);
+
+/* ---- ctl_heartbeat.c ---- */
 int ctl_cmd_heartbeat(const struct ctl *c, int argc, char **argv);
 
 /* ---- ctl_history.c ---- */
