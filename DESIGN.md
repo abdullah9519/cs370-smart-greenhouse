@@ -81,9 +81,10 @@ run/
   logs/            supervisor.log, hub.log, sensor-{soil,climate,light}.log (O_APPEND)
 ```
 
-**Not built yet.** There is no CLI (`src/cli` does not exist), no soak
-script (`scripts/soak` does not exist), and `make soakcheck` only prints a
-TODO (`Makefile`). See §12.
+**Operator tools.** The CLI is built (`src/cli`, `build/greenhousectl`:
+`status`, `history`, `alerts`, `inject`, `heartbeat`; CONTRACT §3). The soak
+tooling exists (`scripts/soak/run_soak.sh`, `inject.py`, `check_soak.py`;
+`make soakcheck` runs a 5-minute miniature). See §8 and §12.
 
 ## 3. Two sensors that cooperate
 
@@ -201,7 +202,7 @@ for the store, hub and supervisor are **Awwad to review**.
 
 | Failure | Detected by | System does | Recovers | Log shows |
 |---|---|---|---|---|
-| Sensor process killed (kill -9) or crashes | Supervisor: heartbeat EOF on its pipe, then `waitpid` (SIGCHLD via signalfd). The hub only sees the connection close. It does **not** call `analysis_sensor_health(s, FAULT)` (see §12) | Other processes keep running. If the sensor stays silent past the stale limit, the hub marks it stale (DEGRADED). The analysis then marks it STALE, and `SENSOR_SUSPECT` goes to ALERT | Restart after a backoff of 1, 2, 4 … 60 s. The new process's seq restarts at 0 *(tested: `test_kill9_each_child`)* | supervisor: `heartbeat EOF`, `<name> pid=N killed by signal 9`, `restarting <name> in <ms>`, `spawned`. hub: the connection closing, then a new connection marked as a new worker process; `data stale` / `data RECOVERED` if the gap was long enough |
+| Sensor process killed (kill -9) or crashes | Supervisor: heartbeat EOF on its pipe, then `waitpid` (SIGCHLD via signalfd). Hub: the peer ends the sensor's last open connection (EOF or recv error), so it calls `analysis_sensor_health(s, FAULT)` (`ed8f144`, CONTRACT §3). It does not do this for unplug/FAULT records or for connections it closes itself | Other processes keep running. The analysis marks the sensor DOWN at once and `SENSOR_SUSPECT` goes to ALERT. If the sensor also stays silent past the stale limit, the hub marks it stale (DEGRADED) | Restart after a backoff of 1, 2, 4 … 60 s. The new process's seq restarts at 0. With its first record the analysis goes DOWN → RECOVERING, then OK after 10 good samples *(tested: `test_kill9_each_child`, `test_kill9_sensor_process_down`; seen in `eval/smoke-929ba16/`)* | supervisor: `heartbeat EOF`, `<name> pid=N killed by signal 9`, `restarting <name> in <ms>`, `spawned`. hub: `<S>: last connection ended (EOF): analysis marks the sensor process down …`, `sensor <S> OK -> DOWN: <S> process down`, `diag SENSOR_SUSPECT OK -> ALERT`, then `new worker process`, `DOWN -> RECOVERING`, `recovered after N min (process down)` |
 | Sensor process hung | No heartbeat byte for 5 s | SIGTERM, then SIGKILL 2 s later | Restarted as above *(tested: `test_sigstop_hung`)* | `<name> pid=N hung: no heartbeat for … ms`, `restarting …` |
 | Restart storm (> 5 deaths in 120 s) | Supervisor death count | That child becomes FAILED-BACKOFF and is retried every 60 s. The other children keep running | A child that stays up 60 s resets its backoff; `RECOVERED` is logged *(tested: `test_storm_limit`)* | `FAILED-BACKOFF`, later `RECOVERED` |
 | Configuration error (exit 2) | Exit code | FAILED-CONFIG, retried at most every 300 s, never in a tight loop | When the configuration is fixed *(tested: `test_exit2_no_loop`)* | `FAILED-CONFIG` with the exit code |
@@ -303,11 +304,12 @@ claims REAL without evidence (`docs/ANALYSIS.md`).
   injected `unplug` event or kill -9 of a sensor process.
 
 **Soak length is limited by the deadline.** The spec asks for at least 48
-continuous hours in the week before demos. Our soak tooling is not built
-yet (`make soakcheck` is a TODO; `scripts/soak` does not exist), and the
-hub does not build at HEAD (§12). The soak can only start once both are
-done. There is time for one 48 h run before the deadline, and no margin to
-repeat it. The simulator itself allows a 48 h wall-clock run only up to
+continuous hours in the week before demos. The soak tooling exists
+(`scripts/soak`, `make soakcheck`), and a real soak (SIMULATED backend,
+speed 1) from `main` at `929ba16` is running, about 15 h in on 2026-12-15.
+There is time for this one 48 h run before the deadline, and no margin to
+repeat it. A short smoke run from the same commit is in
+`eval/smoke-929ba16/`; it is not the soak. The simulator itself allows a 48 h wall-clock run only up to
 `speed` 200 (400 simulated days; CONTRACT §3), and the B5 tests cover
 speeds 1–200.
 
@@ -328,7 +330,7 @@ reproduce: `sh scripts/eval/b5_docker.sh`. Headline at speed 60:
 - `SENSOR_SUSPECT`: precision 1.0 at ALERT. Recall is 0.45 at ALERT and
   0.80 at WATCH or worse. The baseline only finds unplugs (recall 0.13).
 
-**Planned, not yet measured** (they need the hub fix and the soak):
+**Planned, not yet measured** (they need the 48 h soak; the hub fix is merged):
 
 | Measurement | Method | Source of the data |
 |---|---|---|
@@ -375,9 +377,9 @@ commit.
   Python exists only in `scripts/eval/` (evaluation tooling, not the
   product).
 
-## 12. Open items (as of 2026-12-14)
+## 12. Open items (as of 2026-12-15)
 
-- **The hub does not build at HEAD.** `src/hub/hub.c:682` calls
+- **Fixed (merged, `0fcab13`): the hub did not build at HEAD.** `src/hub/hub.c:682` calls
   `analysis_init()` with no argument, but B3 changed the API to
   `analysis_init(const struct gh_analysis_cfg *)`. `make` stops there, so
   `make test`, `make asan` and `make memcheck` cannot run either. This is
@@ -390,19 +392,24 @@ commit.
   staleness. The analysis ignores DEGRADED calls. So the analysis's DOWN
   state is never set by the running system. A killed sensor shows up only
   as STALE, and only if the restart takes longer than the stale limit.
-  **Fixed in Awwad's hub change, pending merge** (pushed to `abdullah-b3`).
-  With that change, the hub calls `analysis_sensor_health(s, FAULT)` when a
-  worker's connection goes away, and only then: unplug records do not
-  trigger it. The kill -9 row in §7 describes the code on this branch. It
-  will be updated after the merge.
+  **Fixed (merged, `ed8f144`).** The hub now calls
+  `analysis_sensor_health(s, FAULT)` when the peer ends a sensor's last
+  connection, and only then: unplug records do not trigger it. The kill -9
+  row in §7 now describes the merged code (`test_kill9_sensor_process_down`;
+  smoke run in `eval/smoke-929ba16/`).
 - **Startup grace accepted by Awwad.** He keeps the proposed value: 60 s +
   1 period (`TH_STARTUP_GRACE_WALL_S`, `docs/ANALYSIS.md` §4). CONTRACT §2
-  still says "proposed, pending Awwad". It is not edited on this branch.
-- **Contract sections still pending:** the hub and supervisor sections are
-  "proposed, pending Abdullah", and `supervisor.lock` is "pending Abdullah".
-  The analysis additions 2–5 are "proposed, pending Awwad" (CONTRACT §2–3).
-- **Not built:** the CLI, the soak script and `make soakcheck`, the 48 h
-  soak, and the evaluation sections other than B5.
+  now records it as accepted (item 1).
+- **Contract sections still pending:** the hub and supervisor sections and
+  `supervisor.lock` are accepted by Abdullah (2026-12-14). Still pending:
+  the analysis additions 2–5 (Awwad), the soak files (Abdullah) and the CLI
+  entry (Awwad) (CONTRACT §2–3).
+- **Built since the first version:** the CLI (`build/greenhousectl`) and the
+  soak tooling (`scripts/soak`, `make soakcheck` miniature). A real 48 h
+  soak (SIMULATED backend, speed 1, `main` at `929ba16`) is running, about
+  15 h in on 2026-12-15.
+- **Not done yet:** finishing that soak and checking it (`check_soak.py`),
+  and the evaluation sections other than B5 and the smoke run.
 
 ## Changelog
 
@@ -412,3 +419,8 @@ commit.
   `docs/CONTRACT.md` (message format, analysis API stub; commit `7c8d328`).
   This version was written at M4 from the code as built. Sections about
   Awwad's code are marked "Awwad to review".
+- **2026-12-15 (M5).** After merging `origin/main`: the §7 kill -9 row
+  matches the merged hub (FAULT to the analysis on connection loss,
+  `ed8f144`). The two §12 hub items are marked fixed. The CLI and soak
+  tooling are no longer listed as missing, and the running speed-1 soak and
+  the smoke evidence (`eval/smoke-929ba16/`) are recorded.
