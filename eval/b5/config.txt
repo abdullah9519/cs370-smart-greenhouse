@@ -1,0 +1,16 @@
+# SIMULATED B5 evaluation configuration (all data synthesized by gh_simgen; NOT real measurements)
+scenarios=normal lowlight overwater drought heat combined dropout missing stuck spike drift recovery
+heldout=ho_drift_slow ho_drift_down ho_light_stuck_night ho_loss60 ho_spike_soil_down ho_spike_climate_up ho_drift_climate_up
+heldout_base=normal
+seeds=101 102 103 104 105 106 107 108 109 110
+speeds=10 60 200
+hours=72
+every_s=60
+runs=570
+build_path=direct
+git_rev=4d4bdf4028922cc81b57247617ef64a50034c13b
+git_dirty=0
+platform=Linux aarch64
+gcc=14.4.0
+python=3.13.5
+matplotlib=3.10.1+dfsg1
