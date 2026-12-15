@@ -41,13 +41,22 @@
  *      see evfile.h and docs/CONTRACT.md §3.
  *   3. Each period: t = simulated seconds since the shared epoch, never going
  *      backwards; rc = sim_measure(&s, my_sensor, t, &m).
- *        rc == 1: set m.seq (counter, +1 per record SENT) and m.t_sample_ns
- *                 (CLOCK_REALTIME), then send. m.backend stays SIM, so every
- *                 consumer labels it SIMULATED.
+ *        rc == 1: set m.seq (counter, +1 per record SENT) and OVERWRITE
+ *                 m.t_sample_ns with CLOCK_REALTIME (see the note below),
+ *                 then send. m.backend stays SIM, so every consumer labels
+ *                 it SIMULATED.
  *        rc == 0: missing sample: send nothing, do not advance seq.
  *        rc <  0: programming error: log it.
  *   A restarted worker repeats steps 1-2 and continues; it gets exactly the
- *   readings the old worker would have produced (including stuck values). */
+ *   readings the old worker would have produced (including stuck values).
+ *
+ * Note on timestamps (done in B2): sim_measure() fills m.t_sample_ns with
+ *   SIMULATED elapsed time (ns since t = 0), NOT the CLOCK_REALTIME ns that
+ *   docs/CONTRACT.md section 1 requires. gh_msg_validate does not check
+ *   times, so a record sent without the overwrite would pass but be dated
+ *   near 1970. The worker overwrites it before sending
+ *   (src/sensors/sensor.c:308), and tests/test_sensor.c:907 checks that the
+ *   sent t_sample_ns is CLOCK_REALTIME. */
 #ifndef GH_SIM_H
 #define GH_SIM_H
 
@@ -224,7 +233,8 @@ size_t sim_scenario_events(enum sim_scenario sc, const struct sim_event **out);
 /* Model parameters. Units in names. Get a valid starting point with
  * sim_params_for_scenario(), change what you need, pass it to sim_init(). */
 struct sim_params {
-    double start_hour;        /* hour of day at t = 0 (0..24)               */
+    double start_hour;        /* hour of day at t = 0, in [0, 24); 24 is
+                               * rejected (use 0 for midnight)              */
     double t_base_c;          /* daily mean air temperature                 */
     double t_amp_c;           /* day/night swing (peak at 15:00)            */
     double t_weather_c;       /* slow random weather wander, +/-            */
@@ -339,8 +349,10 @@ int sim_truth_at(struct sim *s, double t_s, struct sim_env *out);
 
 /* One SIMULATED measurement of sensor id at t_s, packed with
  * gh_msg_init(out, id, GH_BACKEND_SIM). seq is left 0 and t_sample_ns is set
- * to SIMULATED ns since t = 0 (not CLOCK_REALTIME); a sensor process
- * overwrites both (seq counter, CLOCK_REALTIME).
+ * to SIMULATED ns since t = 0, NOT CLOCK_REALTIME, so the record does not
+ * yet meet docs/CONTRACT.md section 1. The sensor process MUST overwrite
+ * both (seq counter, CLOCK_REALTIME) before sending: see the note on
+ * timestamps at the top of this file.
  *
  * Clean reading: true value + noise, clamped to the sensor's range (soil and
  * RH 0..100, lux >= 0), like a real sensor saturating. Noise and every random
@@ -360,6 +372,23 @@ int sim_truth_at(struct sim *s, double t_s, struct sim_env *out);
  *   spike   -> for a hit sample (chance prob): main channel + mag; may leave
  *              the physical range (soil > 100, lux < 0); status OK
  *   drift   -> main channel + mag * (t_s - start_s) / 3600; status OK
+ *
+ * Climate faults, per field (current behavior, B1.2b):
+ *   unplug           -> temp_c AND rh_pct are both NaN (FAULT record, sent)
+ *   missing          -> nothing is sent for a lost sample (rc == 0)
+ *   stuck            -> temp_c AND rh_pct are both frozen at start_s
+ *   spike / drift    -> temp_c ONLY; rh_pct stays the clean reading
+ * So a climate spike or drift makes T and RH inconsistent: in the true model
+ * a warmer air mass with the same water vapor has a LOWER RH, but here RH does
+ * not react to the faulty T. Implications:
+ *   - VPD computed from a faulted record (gh_vpd_kpa(temp_c, rh_pct)) is
+ *     wrong: e.g. a +5 C spike at constant RH raises the computed VPD.
+ *     Analysis should not trust VPD from a climate reading it suspects.
+ *   - The T/RH mismatch is a property of this simulator's fault model, not a
+ *     measured property of a real BME280; detection results that rely on it
+ *     must say so (EVALUATION limitations).
+ *   - There is no humidity-only spike or drift fault yet (postponed in the
+ *     B1.2b plan); adding one would be a new feature, not a fix.
  * Every record passes gh_msg_validate (all values stay finite). Faults never
  * change the true environment (sim_truth_at).
  *
