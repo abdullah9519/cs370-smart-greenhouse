@@ -156,7 +156,10 @@ the middle of an unplug. So:
 - process restarted → **no** OK call. The sensor's health comes from the
   `status` of its records, starting with the first record of the new
   process (which is FAULT again if the unplug is still active);
-- data silence with a live heartbeat (§3) is staleness, not a dead process.
+- data silence is staleness, not a dead process. The worker heartbeats
+  (§3) go only to the supervisor; the hub and the analysis never see them,
+  so they cannot tell a hung worker from a silent sensor. Deciding that a
+  worker is hung or dead is the supervisor's job (B2 review fix).
 
 **Diagnoses** (`enum gh_diag`, exact):
 `GH_DIAG_SOIL_DRYING`, `GH_DIAG_HEAT_STRESS`, `GH_DIAG_SENSOR_SUSPECT`,
@@ -449,10 +452,9 @@ in his review of this change.* Code: `include/sensor.h`,
 
   | code | meaning | supervisor |
   |---|---|---|
-  | 0 | clean stop: SIGTERM/SIGINT, or heartbeat pipe closed | none |
-  | 1 | unexpected runtime failure, including a `sim.conf` that exists but cannot be read | restart with backoff |
-  | 0 | (also) stop requested during startup, before the first sample | none |
-  | 2 | configuration error (argv, env, sim.conf missing or invalid, path length, heartbeat fd not open / fd 0-2 / not a pipe / not `O_WRONLY`, `boot_id` of another boot, epoch more than 60 s in the future, `events.txt` header not v1) | do not restart in a loop; log it |
+  | 0 | clean stop: SIGTERM/SIGINT (also during startup, before the first sample), or supervisor gone (heartbeat EPIPE or parent changed) | none |
+  | 1 | retryable runtime failure: a `sim.conf` that exists but cannot be read (EACCES, EMFILE, EIO...), a failed clock read, `pselect` or signal setup | restart with backoff |
+  | 2 | fatal configuration error (argv, env, sim.conf missing or invalid, path length, heartbeat fd not open / fd 0-2 / not a pipe / not `O_WRONLY`, `boot_id` of another boot, epoch more than 60 s in the future, `events.txt` header not v1) | do not restart in a loop; log it |
   | 3 | simulated timeline exhausted (past 400 simulated days) | do not restart |
 - **Signals.** SIGTERM/SIGINT stop it cleanly: it flushes what it can
   without blocking, closes the socket (the hub sees EOF) and the heartbeat
