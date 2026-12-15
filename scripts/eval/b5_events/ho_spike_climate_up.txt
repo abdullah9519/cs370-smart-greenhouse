@@ -1,0 +1,3 @@
+# gh-events v1
+# B5 held-out fault (SIMULATED): air temperature +12 C spikes on ~5 % of samples, 12-36 h
+spike CLIMATE 43200 129600 12 0.05
