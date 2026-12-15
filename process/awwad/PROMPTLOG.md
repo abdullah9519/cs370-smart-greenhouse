@@ -1474,3 +1474,341 @@ the wrong reason. A test should fail only when the code is wrong.
 - `cfbbbd6`: CONTRACT §3 "Supervisor process (gh_supervisor)" and `supervisor.lock` in
   the run-dir layout, marked pending Abdullah.
 - The raw session transcript is copied to process/awwad/transcripts/ on 2026-12-14.
+
+## Episode 11 — Integrating B3 / a test that could not fail
+
+### Context
+M3, on Abdullah's branch `abdullah-b3` (PR #5). B3 changed `analysis_init` to take
+`const struct gh_analysis_cfg *`, so the hub no longer compiled. B3 also changed what
+`analysis_sensor_health(s, FAULT)` means: the sensor's *process* died, and the
+analysis reports `<S> process down` (`src/analysis/inputs.c:148`) until the next
+record. OK and DEGRADED calls are ignored. The hub was still forwarding its own
+health state, so an unplug (FAULT records from a live worker) was also reported as
+"process down". The work was done in my areas (`src/hub`, `src/supervisor`,
+`src/common/log.c`) plus the Hub/Supervisor sections of CONTRACT. Session
+transcript: `9d8d6540-…jsonl`. `e2574fb7-…jsonl` holds the same prompt and one
+exploratory command from a start of the same task just before `/clear`; the
+background-task output files of `9d8d6540` were written under its directory.
+
+### What I asked
+The task prompt (excerpt):
+> First: git fetch && git switch abdullah-b3 (tracking origin/abdullah-b3), then
+> make clean && make, and show me the compile error.
+> ...
+> 2. hub: health semantics. ... Call analysis_sensor_health(s, FAULT) only when the
+>    last open connection for sensor s ends by peer EOF or a connection error. Not
+>    when the hub itself closes a connection for a protocol error, not for FAULT
+>    records (analysis sees those via analysis_feed), not for staleness (analysis has
+>    its own). ...
+>    Process test: an unplug through events.txt -> the SOIL analysis reason says
+>    "reports FAULT", never "process down"; kill -9 the SOIL worker -> "process down"
+>    until its new process sends a record. Update the Hub process section in CONTRACT.
+> 3. supervisor: log_heartbeat per-child buffer 160 -> 320, and detect snprintf
+>    truncation (count it, WARN once) instead of silently cutting the line. ...
+> 4. Review only, no edits to Abdullah's sections ...
+
+The plan was approved without changes. Mid-task, after the agent reported that the
+new tests had been run against the old `hub.c`, I sent:
+> The unplug test passes on the old hub, so it can't prove the bug. With 200 ms periods
+> the wrong "process down" lasts at most one period before the next FAULT record clears
+> it. In test_fault_via_events (or a new test), run SOIL with a long period (e.g.
+> period_ms_soil=3000 in that test's sim.conf) and poll the reason every 50 ms through
+> the unplug window. Show it FAILS against the old hub.c and passes against the new one,
+> then restore. Do this before committing 2.
+
+Last, a fourth commit marking the hub/supervisor sections "Accepted by Abdullah
+(2026-12-14)" and B3 item 1 "Accepted by Awwad (2026-12-14)", then a rebase onto
+Abdullah's `59ad255`.
+
+### What the agent did
+1. Reproduced the compile error (see Evidence), then commit 1: the hub fills
+   `gh_analysis_cfg` from sim.conf (or the defaults). `struct hub_analysis_cfg` and the
+   "kept for analysis_init(cfg)" startup wording are removed.
+2. Commit 2: `health_changed` no longer calls the analysis. A new `peer_gone()` logs
+   `<S>: last connection ended (<why>)` and calls `analysis_sensor_health(s, FAULT)`
+   only if no other open connection is bound to that sensor. It added
+   `test_kill9_sensor_process_down` and a "no report" check on the protocol-error close.
+3. It ran the new tests once against the old `hub.c` and restored the new one. The new
+   kill -9 test failed on the old hub, but `test_fault_via_events` (200 ms periods)
+   passed on both. That is the test I said could not prove the bug.
+4. After my message: a `write_conf_soil_ms()` helper; `test_fault_via_events` runs SOIL
+   every 3000 ms, keeps the unplug open 10 wall s (~3 FAULT records), and polls the
+   status file every 50 ms from the moment the event is appended until SOIL is OK
+   again. It must see `SOIL reports FAULT` and never `process down`. Commit 3's
+   unfinished files were put in a git stash (`commit3-wip`) so the gate covered only
+   commit 2's files. It stopped a memcheck run that was testing the previous
+   `test_hub.c`, and said that run's printed `exit code 0` did not count.
+5. Commit 3: the per-child heartbeat field moved to a pure formatter
+   (`src/supervisor/sup_hbline.c`, `SUP_HB_CHILD_MAX=320`, `SUP_HB_LINE_MAX=1536`) that
+   returns how many pieces `snprintf` cut; `log_heartbeat` counts cuts
+   (`hb_lines_cut`) and WARNs once. The plan also found that `src/common/log.c`'s
+   1024-byte `LOG_LINE_MAX` would still cut a worst-case line silently, so it moved to
+   `include/log.h` as 2048, with a `_Static_assert` that a full heartbeat line plus
+   prefix fits. A unit test measured the worst case.
+6. Commit 4, then the rebase. Item 1 had no marker of its own (the heading's "pending
+   Awwad" covered items 1–5), so it marked item 1 accepted at its start and narrowed
+   the heading to items 2–5, and said so as a change beyond my wording.
+7. Wrote the 7-point review list for Abdullah (startup grace "Ask Awwad" line,
+   grace start point, §2 `sensor_health` wording, the stale `analysis_init` note,
+   additions 3–4, §3 events.txt points (a)–(c)).
+
+### Evidence (verbatim)
+The compile error on `abdullah-b3` before any change:
+```
+src/hub/hub.c:682:9: error: too few arguments to function ‘analysis_init’
+include/analysis.h:70:5: note: declared here
+make: *** [Makefile:80: build/obj/src/hub/hub.o] Error 1
+make=2
+```
+First run of the new tests against the old `hub.c` (unplug test still at 200 ms):
+```
+  ok   test_raw_client_bad_packets
+  ok   test_fault_via_events
+  FAIL tests/test_hub.c:676: wait_log("SOIL: last connection ended (EOF)", 5000)
+  no analysis reason contains "SOIL process down" (SENSOR_SUSPECT: SOIL no data for 10s)
+  FAIL tests/test_hub.c:677: wait_reason("SOIL process down", 5000)
+  FAIL tests/test_hub.c:679: reason_has("SOIL process down")
+  FAIL tests/test_hub.c:680: log_count("last connection ended") == 0, want 1
+  FAIL test_kill9_sensor_process_down
+  ok   test_store_failure
+  10/11 tests passed, 440/444 checks passed
+```
+After the 3000 ms SOIL change, new `hub.c`, then old `hub.c`, then restored:
+```
+make_new=0
+--- NEW hub.c
+  ok   test_fault_via_events
+  11/11 tests passed, 454/454 checks passed
+make_old=0
+--- OLD hub.c (HEAD c1ab0f9)
+  FAIL tests/test_hub.c:667: !said_down
+  FAIL test_fault_via_events
+  FAIL tests/test_hub.c:693: wait_log("SOIL: last connection ended (EOF)", 5000)
+  no analysis reason contains "SOIL process down" (SENSOR_SUSPECT: SOIL no data for 10s)
+  FAIL tests/test_hub.c:694: wait_reason("SOIL process down", 5000)
+  FAIL tests/test_hub.c:696: reason_has("SOIL process down")
+  FAIL tests/test_hub.c:697: log_count("last connection ended") == 0, want 1
+  FAIL test_kill9_sensor_process_down
+  9/11 tests passed, 436/441 checks passed
+make_restored=0
+```
+(`c1ab0f9` was commit 1 before the rebase; it is `0fcab13` now.) Two more runs of
+`test_hub` after the restore: `11/11 tests passed, 442/442 checks passed` and
+`11/11 tests passed, 444/444 checks passed`. The agent said the counts vary because
+some checks run in loops over a varying number of records.
+
+The `log.c` limit, from the approved plan:
+```
+- **Also `src/common/log.c` `LOG_LINE_MAX` 1024 → 2048.** Worst case is
+  ~220 B per child (u64 counters, FAILED-BACKOFF, code=-2147483648, long
+  rss/cpu) × 4 + ~230 B totals + ~65 B log prefix ≈ 1180 B. That is more
+  than 1024, so log.c would still cut the end silently.
+```
+Measured by the new unit test:
+```
+    (worst-case heartbeat message: 1152 bytes, limit 1536)
+  ok   test_hb_line_worst_case_intact
+  ok   test_hb_child_cut_detected
+  ok   test_hb_line_exact
+  12/12 tests passed, 157/157 checks passed
+  ok   test_long_message_truncated_with_newline
+  ok   test_1700_byte_message_intact
+```
+Each commit passed clean/make/test/asan/memcheck (each `=0`) before it was made. After
+the rebase onto `59ad255`: `clean=0`, `make=0`, `test=0` (all 25 test binaries
+passed); asan and memcheck were not rerun after the rebase (`59ad255` changes only
+`docs/CONTRACT.md`).
+```
+2fefb57 M3: CONTRACT: record Abdullah's acceptance of hub/supervisor, accept B3 startup grace
+46f986e M3: supervisor: 320-byte heartbeat fields, detect and count truncation
+ed8f144 M3: hub: tell analysis only that a sensor's last connection ended
+0fcab13 M3: hub: pass sim.conf backend/speed/periods to analysis_init(cfg)
+59ad255 M3: CONTRACT: §2 epoch lead matches supervisor (3 s)
+```
+
+### My judgment
+[NOT RECORDED — Awwad]
+
+### What changed
+- `0fcab13`: `include/hub.h`, `src/hub/hub.c` (`analysis_init(&cfg)` from sim.conf;
+  `struct hub_analysis_cfg` removed).
+- `ed8f144`: `src/hub/hub.c` (`peer_gone()`, no health forwarding),
+  `tests/test_hub.c` (3000 ms SOIL unplug test with 50 ms polling,
+  `test_kill9_sensor_process_down`), CONTRACT Hub process "Process down → analysis".
+- `46f986e`: `src/supervisor/sup_hbline.c` (new), `supervisor.c`, `include/supervisor.h`,
+  `include/log.h` / `src/common/log.c` (`LOG_LINE_MAX` 2048, public),
+  `tests/test_supervisor_unit.c`, `tests/test_log.c`, CONTRACT Supervisor process.
+- `2fefb57`: CONTRACT acceptance markers only.
+- The review list for Abdullah was given in the session, not committed.
+- The agent did not push; I said I would push after checking. Who pushed and when:
+  [NOT RECORDED]. `git branch -r --contains 2fefb57` now lists `origin/abdullah-b3`
+  and `origin/main`.
+- Raw transcripts: `process/awwad/transcripts/9d8d6540-ddd4-48fd-8654-8b6d7bd1b283.jsonl`
+  and `e2574fb7-0ad8-4a3c-9953-e4d77aa7d171.jsonl`.
+
+## Episode 12 — Soak tooling and schedule decisions
+
+### Context
+M3, `scripts/soak` (mine) plus the `soakcheck` target in the Makefile. The goal was to
+start a real speed-1 soak the same night. Python is allowed under `scripts/`. Session
+transcript: `67e485cf-…jsonl`. The start of the real soak is not in any transcript;
+the evidence for it is the run directory's `soak_meta.txt`, the supervisor's startup
+line and the process list.
+
+### What I asked
+The task prompt (excerpt):
+> 1. scripts/soak/run_soak.sh RUN_DIR HOURS: builds nothing (uses build/bin from a clean
+>    committed tree; refuse if `git status --porcelain` is not empty, so the startup line
+>    has a real hash). ...
+> 2. scripts/soak/inject.py RUN_DIR: the fault schedule, written to
+>    RUN_DIR/injections.log as ground truth ...
+>    - +1 h: unplug SOIL 10 min ...
+>    - +3 h: kill -9 the CLIMATE worker ...
+>    - +5 h: heat event 2 h via events.txt (future start).
+>    - +7 h: kill -9 gh_hub (store recovery in a real run).
+>    ... Never retries an injection silently; every action and its result is logged.
+> 3. scripts/soak/check_soak.py RUN_DIR: verifies startup line ... Exit 0 only if every
+>    check passes. Never edits logs.
+> 4. make soakcheck: a 5-minute miniature with compressed schedule in a temp run dir,
+>    then check_soak.py, so we can prove the tooling works before the real run.
+
+The agent asked two questions during planning. Its text and my answers (I chose the
+recommended option both times):
+> Your schedule puts the hub kill at +7 h, which is the moment the 5–7 h heat event
+> ends. HEAT_STRESS only returns to OK about 1 h after the heat ends (a 30 min
+> ramp-down, then 15+30 min of state-machine wait). A hub restart at +7 h resets the
+> analysis to OK, which would look like a recovery that never happened. When should
+> the hub kill happen?
+
+Answer: `Move to +9 h (Recommended)`.
+> The heat event starts at simulated 05:00, when the air is about 18.5 °C, because a
+> speed-1 run starts at simulated midnight. With +10 °C the air reaches about 29 °C,
+> which is below the 30 °C WATCH level, so the analysis would detect nothing. How
+> strong should the injected heat be?
+
+Answer: `+15 °C (Recommended)`.
+
+My feedback when I approved the plan, verbatim apart from line breaks and spacing:
+> Approved with two small additions:1. soak_meta.txt also records the filesystem type
+> of RUN_DIR (stat -f -c %T) and the load average at start (/proc/loadavg); the report
+> shows both.2. In the final "real run" instructions, use a local-disk run dir, e.g.
+> /tmp/$USER-gh-soak-$(date +%F)/run, not ~ (home is likely NFS; flock/fsync behave
+> differently). run_soak.sh prints a WARN if the RUN_DIR filesystem is nfs.Do not
+> start the real soak; I'll start it after PR #5 and this branch are merged.Proceed in
+> auto mode.
+
+### What the agent did
+1. Wrote `run_soak.sh`, `inject.py`, `check_soak.py` and `make soakcheck`
+   (`SOAK_COMPRESS` divides the wall schedule; the simulated timeline is the same as
+   the real run's). `greenhousectl` does not exist, so inject.py appends to events.txt
+   by the CONTRACT rules and then requires all three workers to log `applied`. It
+   installed matplotlib 3.9.4 with `pip --user` (dev time only).
+2. **Dev miniature 1** (dirty tree, `SOAK_ALLOW_DIRTY=1`): inject.py crashed with a
+   `TypeError` at the first event (format arguments in the wrong order). Because the
+   supervisor never stops by itself, the schedule's final SIGTERM never came and the
+   supervisor kept running; the agent stopped it by hand. Fix: every step runs in a
+   try block that logs FAIL and goes on, so the final stop always runs; `make
+   soakcheck` also SIGTERMs a supervisor still alive after its time limit.
+3. **Dev miniature 2**: unplug and heat passed; both kills and the hub-down degradation
+   did not match. (a) Log timestamps are truncated to milliseconds, so the
+   supervisor's reap line could share, or appear to precede, the kill's millisecond.
+   inject.py now records `kill_ns` just before `kill()`, and the checker searches
+   from `kill_ns` minus 1 ms. (b) The new hub was back within about 1 s, so workers
+   saw a failed send (`Broken pipe`, EPIPE) instead of `hub not reachable`; the
+   checker accepts either, then requires `connected to hub (after …`.
+4. **Negative tests** on copies of dev run 2: heartbeats removed, the `orderly
+   shutdown` line removed, one store byte corrupted. Each failed the right check, and
+   a checksum of logs, injections.log and store data was the same before and after
+   checking. It fixed the bad-bytes location to report the start of the bad region.
+5. Ran the full C gate (each step rc=0), committed `929ba16`, then ran `make
+   soakcheck` on the clean committed tree: 8/8 PASS. It did not start the real soak.
+
+### Evidence (verbatim)
+Dev miniature 1, `inject.stdout`:
+```
+2026-12-15T04:50:24.013Z	1797310224013630196	17.523	budget	check	events	OK	builtin=0 events_txt_lines=0 planned=2 total=2 limit=16
+Traceback (most recent call last):
+  ...
+  File "/s/bach/c/under/C836936906/Documents/cs370stuff/cs370-smart-greenhouse/scripts/soak/inject.py", line 247, in inject_event
+    details = ("line_no=%d start_s=%d end_s=%d mag=%g expect_wall_start_ns=%d "
+TypeError: %d format: a number is required, not str
+```
+and the Makefile loop at the end:
+```
+== soakcheck: 390 s: 2026-12-15T04:50:24.013Z	budget	OK
+== soakcheck: supervisor 3965019 still running after 390 s
+```
+Dev miniature 2, the kill and the reap in the same millisecond (injections.log, then
+supervisor.log):
+```
+2026-12-15T04:59:03.713Z	kill_climate	OK	pid=3966802 signal=9 status_key=sensor.CLIMATE.peer_pid status_age_ms=11
+```
+```
+2026-12-15T04:59:03.713Z INFO  supervisor[3966794] [SIMULATED] heartbeat EOF from CLIMATE pid=3966802 (exited, or closed its pipe)
+2026-12-15T04:59:03.713Z INFO  supervisor[3966794] [SIMULATED] CLIMATE pid=3966802 killed by signal 9 (SIGKILL) after 93020 ms (not requested)
+```
+The workers after the hub kill:
+```
+2026-12-15T05:02:04.685Z ERROR sensor-climate[3967181] [SIMULATED] send(/tmp/gh-soak.yDizYx/run/hub.sock) [connection up 180.0 s]: Broken pipe (errno=32)
+2026-12-15T05:02:04.785Z INFO  sensor-climate[3967181] [SIMULATED] connected to hub (after 1 failed attempts, 0.1 s outage), 1 records queued
+```
+Negative tests (`startup` FAILs in all of them because the dev tree was dirty):
+```
+orig rc=1 logs unchanged: yes
+== neg-hb
+heartbeats    FAIL  27 heartbeats every 10 s; first after 10.0 s, max gap 40.0 s, last 3.0 s before shutdown (limit 25.0 s)
+== neg-shut
+event counts  FAIL  2 kills, 2 injected events, deaths=2 restarts=2
+shutdown      FAIL  not orderly
+== neg-store
+store         FAIL  658 DATA in 1 segment(s), rec_no 0..658, 1 RECOVERY commit(s), 96 bad bytes
+```
+`make soakcheck` on the clean tree at `929ba16`:
+```
+startup       PASS  git=929ba16b3c7d backend=SIMULATED speed=120 heartbeat_sec=10
+labeling      PASS  198 log lines, 0 without [SIMULATED], 0 not in the log format
+heartbeats    PASS  30 heartbeats every 10 s; first after 10.0 s, max gap 10.0 s, last 3.0 s before shutdown (limit 25.0 s)
+injections    PASS  unplug_soil PASS, kill_climate PASS, heat PASS, kill_hub PASS
+rss           PASS  7 process segment(s), 0 flagged
+event counts  PASS  2 kills, 2 injected events, deaths=2 restarts=2
+store         PASS  662 DATA in 1 segment(s), rec_no 0..661, 1 RECOVERY commit(s), 0 bad bytes
+shutdown      PASS  orderly
+check_soak: PASS; report /tmp/gh-soak.pwqGY5/run/soak_report.md
+== soakcheck: report /tmp/gh-soak.pwqGY5/run/soak_report.md (rc=0)
+make soakcheck rc=0
+```
+The real soak, from `/tmp/C836936906-gh-soak-2026-12-14/run/soak_meta.txt` (excerpt;
+`start_iso` 05:42:27Z is 2026-12-14 22:42 local):
+```
+git_hash=929ba16b3c7d
+dirty=no
+start_iso=2026-12-15T05:42:27Z
+hours=15
+compress=1
+speed=1
+hb_sec=60
+fs_type=ext2/ext3
+run_dir=/tmp/C836936906-gh-soak-2026-12-14/run
+bin_dir=/tmp/C836936906-soak-src/build/bin
+```
+`/tmp/C836936906-soak-src` is a clone of this repo at
+`929ba16 M3: soak: run_soak/inject/check_soak + make soakcheck miniature` with a clean
+`git status`, on the local disk (`/dev/nvme0n1p3 ext4`). The supervisor's startup line:
+```
+2026-12-15T05:42:27.752Z INFO  supervisor[3975870] [SIMULATED] startup: gh_supervisor 0.3.0 (M3) git=929ba16b3c7d pid=3975870 run_dir=/tmp/C836936906-gh-soak-2026-12-14/run backend=SIMULATED scenario=normal seed=0 speed=1 hours=15 mode=new-run ...
+```
+Who ran the clone and the start command, and the exact commands: [NOT RECORDED].
+
+### My judgment
+[NOT RECORDED — Awwad]
+
+### What changed
+- `929ba16`: `scripts/soak/run_soak.sh`, `inject.py`, `check_soak.py` (new),
+  the Makefile `soakcheck` target, and a CONTRACT §3 entry for the soak files in the
+  run directory (marked Proposed, pending Abdullah). Schedule: unplug +1 h,
+  CLIMATE kill +3 h, heat +5 h at +15 °C, hub kill +9 h, stop at HOURS.
+- Real soak running since 2026-12-14 22:42 local (supervisor pid 3975870, inject.py
+  pid 3975883), 15 h, from the `929ba16` clone in `/tmp/C836936906-soak-src`. The
+  clone is separate so the supervisor's restarts never use binaries I rebuild in my
+  working tree. Its result is not in this episode.
+- Raw transcript: `process/awwad/transcripts/67e485cf-9386-463e-80eb-ae182f5b0629.jsonl`.
