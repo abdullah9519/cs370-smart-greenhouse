@@ -11,3 +11,9 @@ otherwise.
   in a way a real sensor would not produce. The VPD used by the heat-stress
   and drying checks (`src/analysis/diagnose.c`) can therefore be wrong while
   the fault lasts. See also `docs/ANALYSIS.md` §11.
+
+## Detection accuracy (B5, SIMULATED)
+
+Scored against the simulator's ground truth with held-out seeds, against a
+single-threshold baseline: see `eval/b5/SUMMARY.md` (generated from the CSVs in
+`eval/b5/`; reproduce with `sh scripts/eval/b5_docker.sh`).
