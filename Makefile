@@ -55,7 +55,7 @@ ASAN_BINS := $(addprefix $(BUILD)/asan/bin/,$(BIN_NAMES))
 .PHONY: all test asan memcheck soakcheck clean FORCE
 .DELETE_ON_ERROR:
 
-all: $(LIB) $(BINS) $(TESTS)
+all: $(LIB) $(BINS) $(BUILD)/greenhousectl $(TESTS)
 
 # Git revision in gh_supervisor's startup line: short hash, "-dirty" with
 # uncommitted changes, "unknown" outside a git tree. Only supervisor.c gets
@@ -121,6 +121,11 @@ $(BUILD)/asan/bin/$(1): $(BUILD)/asan/obj/$(2:.c=.o) $(ASAN_LIB)
 	$$(ASAN_CC) $(ASAN_CFLAGS) $(ASAN_LDFLAGS) $$< $(ASAN_LIB) $(LDLIBS) -o $$@
 endef
 $(foreach s,$(BIN_SRC),$(eval $(call BIN_RULES,$(patsubst main_%.c,gh_%,$(notdir $(s))),$(s))))
+
+# The operator CLI is also at build/greenhousectl (the name users type; B4).
+# Same object and library as build/bin/gh_greenhousectl.
+$(BUILD)/greenhousectl: $(BUILD)/obj/src/cli/main_greenhousectl.o $(LIB)
+	$(CC) $(CFLAGS) $< $(LIB) $(LDLIBS) -o $@
 
 # Keep test and binary objects (otherwise make treats them as intermediates
 # and deletes them).
