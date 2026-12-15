@@ -9,8 +9,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#define LOG_LINE_MAX 1024
-
 static char g_component[32] = "?";
 static char g_label[32] = "";
 static int g_fd = -1;

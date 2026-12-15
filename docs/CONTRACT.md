@@ -655,7 +655,10 @@ characters become spaces).
   - Every `GH_SUP_HEARTBEAT_SEC`, two lines:
     - each child's pid, alive, state, restarts, deaths, hung kills, last
       exit, `rss_kb` (VmRSS) and `cpu_ticks` (utime+stime), plus the
-      supervisor's own `rss_kb` and totals;
+      supervisor's own `rss_kb` and totals. The line is never cut silently:
+      its worst case (every counter at its maximum, ~1150 bytes) fits the
+      buffers, and a cut would be counted (`hb_lines_cut=` in the
+      `orderly shutdown` line, one WARN on the first);
     - from the hub's status file: its age, each sensor's
       state/records/stale, and the store state and counters.
   - The final `orderly shutdown` line.

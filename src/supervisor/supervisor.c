@@ -77,6 +77,7 @@ struct sup {
     uint64_t start_ns, next_hb_line_ns;
     struct child ch[SUP_NCHILD];
     uint64_t unknown_reaped;
+    uint64_t hb_lines_cut; /* heartbeat lines with a cut field (WARN once) */
     int status_errno;
 };
 
@@ -454,14 +455,22 @@ static int poll_timeout(const struct sup *s, uint64_t now)
 
 static void log_heartbeat(struct sup *s, uint64_t now)
 {
-    char per[SUP_NCHILD][160];
-    uint64_t deaths = 0, rs = 0, hung = 0, kills = 0;
+    struct sup_hb_child hc[SUP_NCHILD];
+    char last[SUP_NCHILD][24];
+    struct sup_hb_totals tot = {0};
     for (int i = 0; i < SUP_NCHILD; i++) {
         struct child *c = &s->ch[i];
-        char last[24], pid[16] = "-", rss[24] = "-", cpu[24] = "-";
-        fmt_last(c, last, sizeof last);
+        fmt_last(c, last[i], sizeof last[i]);
+        hc[i] = (struct sup_hb_child){.name = c->name,
+                                      .pid = (long)c->pid,
+                                      .state = c->pol.state,
+                                      .restarts = restarts(c),
+                                      .deaths = c->deaths,
+                                      .hung = c->hung_kills,
+                                      .last_exit = last[i],
+                                      .rss_kb = -1,
+                                      .cpu_ticks = -1};
         if (c->pid > 0) {
-            snprintf(pid, sizeof pid, "%ld", (long)c->pid);
             long r = sup_proc_rss_kb(c->pid);
             int e = errno;
             long long t = sup_proc_cpu_ticks(c->pid);
@@ -472,25 +481,24 @@ static void log_heartbeat(struct sup *s, uint64_t now)
                 errno = e;
                 log_errno("read /proc/<child> for the heartbeat line");
             }
-            snprintf(rss, sizeof rss, "%ld", r);
-            snprintf(cpu, sizeof cpu, "%lld", t);
+            hc[i].rss_kb = r;
+            hc[i].cpu_ticks = t;
         }
-        snprintf(per[i], sizeof per[i],
-                 "%s pid=%s alive=%d state=%s restarts=%llu deaths=%llu hung=%llu last_exit=%s "
-                 "rss_kb=%s cpu_ticks=%s",
-                 c->name, pid, c->pid > 0, sup_state_name(c->pol.state),
-                 (unsigned long long)restarts(c), (unsigned long long)c->deaths,
-                 (unsigned long long)c->hung_kills, last, rss, cpu);
-        deaths += c->deaths;
-        rs += restarts(c);
-        hung += c->hung_kills;
-        kills += c->sigkills;
+        tot.deaths += c->deaths;
+        tot.restarts += restarts(c);
+        tot.hung += c->hung_kills;
+        tot.sigkills += c->sigkills;
     }
-    LOG_INFO("heartbeat: uptime_s=%llu sup_pid=%ld sup_rss_kb=%ld deaths_total=%llu "
-             "restarts_total=%llu hung_total=%llu sigkills_total=%llu | %s | %s | %s | %s",
-             (unsigned long long)((now - s->start_ns) / SUP_SEC_NS), (long)s->pid,
-             sup_proc_rss_kb(s->pid), (unsigned long long)deaths, (unsigned long long)rs,
-             (unsigned long long)hung, (unsigned long long)kills, per[0], per[1], per[2], per[3]);
+    tot.uptime_s = (now - s->start_ns) / SUP_SEC_NS;
+    tot.sup_pid = (long)s->pid;
+    tot.sup_rss_kb = sup_proc_rss_kb(s->pid);
+    static char line[SUP_HB_LINE_MAX];
+    if (sup_hb_line_fmt(line, sizeof line, &tot, hc, SUP_NCHILD) != 0) {
+        if (s->hb_lines_cut++ == 0)
+            LOG_WARN("heartbeat line cut: a field did not fit its buffer (SUP_HB_CHILD_MAX / "
+                     "SUP_HB_LINE_MAX); counted in hb_lines_cut, further cuts not logged");
+    }
+    LOG_INFO("%s", line);
 
     static char st[SUP_STATUS_MAX];
     if (sup_read_file(s->status_path, st, sizeof st) < 0) {
@@ -665,11 +673,13 @@ static void shutdown_all(struct sup *s, const char *why)
         kills += c->sigkills;
     }
     LOG_INFO("orderly shutdown (%s): uptime_s=%llu spawns=%llu restarts=%llu deaths=%llu "
-             "hung_kills=%llu sigkills=%llu unknown_reaped=%llu | %s | %s | %s | %s",
+             "hung_kills=%llu sigkills=%llu unknown_reaped=%llu hb_lines_cut=%llu | %s | %s | "
+             "%s | %s",
              why, (unsigned long long)((mono() - s->start_ns) / SUP_SEC_NS),
              (unsigned long long)spawns, (unsigned long long)rs,
              (unsigned long long)deaths, (unsigned long long)hung, (unsigned long long)kills,
-             (unsigned long long)s->unknown_reaped, per[0], per[1], per[2], per[3]);
+             (unsigned long long)s->unknown_reaped, (unsigned long long)s->hb_lines_cut, per[0],
+             per[1], per[2], per[3]);
 }
 
 /* ---------------------------------------------------------------- setup */
