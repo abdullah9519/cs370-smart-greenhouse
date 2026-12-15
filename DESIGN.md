@@ -195,7 +195,7 @@ Owner: Abdullah. Full design: `docs/ANALYSIS.md`.
 
 Columns: what fails, how it is detected, what the system does, how it
 recovers, and what the log shows. Behavior marked *(tested)* has a unit or
-process test. No row has been seen in a 48-hour soak yet (§8, §12). Rows
+process test. No row has been seen in a soak yet: the ~15 h soak is still running, and there is no 48 h soak (§8, §12). Rows
 for the store, hub and supervisor are **Awwad to review**.
 
 ### Sensor workers and the supervisor (Awwad to review)
@@ -283,7 +283,7 @@ claims REAL without evidence (`docs/ANALYSIS.md`).
 | Raspberry Pi + soil probe, BME280, light sensor | A simulator (`src/sim`) behind the HAL, on Linux (Docker `gcc:14` for asan/valgrind) | No real measurement anywhere in the project |
 | Real faults (an unplugged cable, a failing probe) | Injected faults: `unplug missing stuck spike drift` in `events.txt`, built-in scenarios, and held-out fault files for B5 | The faults have the shapes we designed. B5 adds held-out faults and seeds, but they come from the same simulator |
 | Ground truth from the real plant | The simulator's own truth files (`truth_*.csv`), never read by the analysis (`test_no_truth_leakage`) | Accuracy is measured against our own model of the plant |
-| A 48 h soak on live sensors (spec §3.4, §5) | A 48 h soak of the full system on the SIMULATED backend | The soak shows process, storage and supervision behavior, not sensor behavior |
+| A 48 h soak on live sensors (spec §3.4, §5) | One ~15 h soak of the full system on the SIMULATED backend (speed 1) | **The spec's 48 h requirement is not met.** The soak is less than a third of the required length, and it shows process, storage and supervision behavior, not sensor behavior |
 
 **What simulation cannot show:**
 
@@ -303,13 +303,14 @@ claims REAL without evidence (`docs/ANALYSIS.md`).
 - **The demo fault.** Physically unplugging a sensor is replaced by an
   injected `unplug` event or kill -9 of a sensor process.
 
-**Soak length is limited by the deadline.** The spec asks for at least 48
-continuous hours in the week before demos. The soak tooling exists
-(`scripts/soak`, `make soakcheck`), and a real soak (SIMULATED backend,
-speed 1) from `main` at `929ba16` is running, about 15 h in on 2026-12-15.
-There is time for this one 48 h run before the deadline, and no margin to
-repeat it. A short smoke run from the same commit is in
-`eval/smoke-929ba16/`; it is not the soak. The simulator itself allows a 48 h wall-clock run only up to
+**The 48 h soak requirement is not met.** The spec asks for at least 48
+continuous hours in the week before demos. The deadline had already passed
+when the soak started, so a 48 h run was not possible. Awwad's soak (SIMULATED backend, speed 1, `main` at `929ba16`)
+started on 2026-12-14 at 22:42 and stops by itself at about 13:42 on
+2026-12-15, so it covers about 15 h. That is less than a third of the
+required length, and there is no time to repeat it. It is still running
+as of this version, so it has no results yet. A short smoke run from the
+same commit is in `eval/smoke-929ba16/`; it is not the soak. The simulator itself allows a 48 h wall-clock run only up to
 `speed` 200 (400 simulated days; CONTRACT §3), and the B5 tests cover
 speeds 1–200.
 
@@ -330,7 +331,7 @@ reproduce: `sh scripts/eval/b5_docker.sh`. Headline at speed 60:
 - `SENSOR_SUSPECT`: precision 1.0 at ALERT. Recall is 0.45 at ALERT and
   0.80 at WATCH or worse. The baseline only finds unplugs (recall 0.13).
 
-**Planned, not yet measured** (they need the 48 h soak; the hub fix is merged):
+**Planned, not yet measured** (they need the ~15 h soak, which is still running; the hub fix is merged):
 
 | Measurement | Method | Source of the data |
 |---|---|---|
@@ -405,11 +406,12 @@ commit.
   the analysis additions 2–5 (Awwad), the soak files (Abdullah) and the CLI
   entry (Awwad) (CONTRACT §2–3).
 - **Built since the first version:** the CLI (`build/greenhousectl`) and the
-  soak tooling (`scripts/soak`, `make soakcheck` miniature). A real 48 h
-  soak (SIMULATED backend, speed 1, `main` at `929ba16`) is running, about
-  15 h in on 2026-12-15.
-- **Not done yet:** finishing that soak and checking it (`check_soak.py`),
-  and the evaluation sections other than B5 and the smoke run.
+  soak tooling (`scripts/soak`, `make soakcheck` miniature).
+- **Soak: about 15 h, not 48 h.** Awwad's soak (SIMULATED backend, speed 1,
+  `main` at `929ba16`) started on 2026-12-14 at 22:42 and stops by itself at
+  about 13:42 on 2026-12-15. The spec's 48 h requirement is not met (§8).
+- **Not done yet:** checking that soak once it stops (`check_soak.py`), and
+  the evaluation sections other than B5 and the smoke run.
 
 ## Changelog
 
@@ -422,5 +424,7 @@ commit.
 - **2026-12-15 (M5).** After merging `origin/main`: the §7 kill -9 row
   matches the merged hub (FAULT to the analysis on connection loss,
   `ed8f144`). The two §12 hub items are marked fixed. The CLI and soak
-  tooling are no longer listed as missing, and the running speed-1 soak and
-  the smoke evidence (`eval/smoke-929ba16/`) are recorded.
+  tooling are no longer listed as missing, and the smoke evidence
+  (`eval/smoke-929ba16/`) is recorded. The speed-1 soak is recorded as
+  about 15 h (2026-12-14 22:42 to about 13:42 the next day), not 48 h, and
+  §8 states that the spec's 48 h requirement is not met.

@@ -136,14 +136,8 @@ refused) · 2 bad arguments (usage is printed) · 3 system not running (run
 dir, status file or log missing; status or heartbeat stale; hub pid gone;
 `sim.conf` from another boot).
 
-**Building it now.** The full `make` builds it once `src/hub/hub.c`
-compiles (`make` → `build/greenhousectl`; `make test` runs
-`tests/test_cli.c`). Until then, build and test it on its own with the
-Makefile's own rules, leaving out hub and supervisor:
-
-```
-sh scripts/eval/b4_cli_check.sh /tmp/b4 test asan memcheck   # asan/memcheck: Linux
-```
+**Building it.** `make` builds `build/greenhousectl`; `make test`,
+`make asan` and `make memcheck` run `tests/test_cli.c` with the other tests.
 
 ## Current Status
 
