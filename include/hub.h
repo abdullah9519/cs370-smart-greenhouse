@@ -211,13 +211,6 @@ enum hub_exit {
     HUB_EXIT_CONFIG = 2   /* configuration error: do not restart in a loop   */
 };
 
-/* What the analysis will need once analysis_init takes a configuration
- * (Abdullah's change). Filled from sim.conf and logged at startup. */
-struct hub_analysis_cfg {
-    uint32_t speed;
-    uint32_t period_ms[GH_SENSOR_COUNT];
-};
-
 /* Log rate limiter: first line, then at most one per HUB_LOG_RL_NS. */
 struct hub_rl {
     int used;
@@ -241,7 +234,6 @@ struct hub {
     char status_path[HUB_PATH_MAX + 16], status_tmp[HUB_PATH_MAX + 16];
     struct simconf conf;
     int have_conf;             /* sim.conf was read (else defaults)           */
-    struct hub_analysis_cfg acfg;
     uint32_t stale_min_ms;
     pid_t pid;
     uint64_t start_mono_ns;

@@ -642,10 +642,6 @@ static int hub_body(struct hub *h, int argc, char **argv)
     h->hb_fd = hb;
     h->parent_pid = hb >= 0 ? getppid() : 0;
 
-    h->acfg.speed = h->conf.speed;
-    for (int i = 0; i < GH_SENSOR_COUNT; i++)
-        h->acfg.period_ms[i] = h->conf.period_ms[i];
-
     struct gh_store_cfg scfg;
     gh_store_cfg_default(&scfg);
     char data[HUB_PATH_MAX + 16];
@@ -679,15 +675,21 @@ static int hub_body(struct hub *h, int argc, char **argv)
         shutdown_hub(h, "configuration error");
         return HUB_EXIT_CONFIG;
     }
-    if (analysis_init() != 0) {
+    /* The analysis gets the same run settings as the hub: sim.conf, or the
+     * defaults when there is none. */
+    struct gh_analysis_cfg acfg;
+    acfg.backend = h->conf.backend;
+    acfg.speed = h->conf.speed;
+    for (int i = 0; i < GH_SENSOR_COUNT; i++)
+        acfg.period_ms[i] = h->conf.period_ms[i];
+    if (analysis_init(&acfg) != 0) {
         LOG_ERROR("analysis_init failed");
         shutdown_hub(h, "analysis_init failed");
         return HUB_EXIT_FAILURE;
     }
-    LOG_INFO("listening on %s; analysis configuration kept for analysis_init(cfg): speed=%u "
-             "period_ms=%u/%u/%u (the current analysis_init() takes none)",
-             h->sock_path, h->acfg.speed, h->acfg.period_ms[0], h->acfg.period_ms[1],
-             h->acfg.period_ms[2]);
+    LOG_INFO("listening on %s; analysis started backend=%s speed=%u period_ms=%u/%u/%u",
+             h->sock_path, gh_backend_name(acfg.backend), acfg.speed, acfg.period_ms[0],
+             acfg.period_ms[1], acfg.period_ms[2]);
     for (int i = 0; i < GH_SENSOR_COUNT; i++)
         hub_health_init(&h->sensors[i].health, h->conf.period_ms[i], h->stale_min_ms, now);
     h->next_stats_ns = now + HUB_STATS_INTERVAL_NS;
