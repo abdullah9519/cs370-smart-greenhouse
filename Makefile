@@ -145,8 +145,29 @@ memcheck: $(TESTS) $(BINS)
 	@set -e; for t in $(TESTS); do echo "== valgrind $$t"; $(VALGRIND) $$t; done; \
 	echo "== all $(words $(TESTS)) test binaries clean under valgrind"
 
-soakcheck:
-	@echo "TODO: soakcheck not implemented yet (scripts/soak, owner: Awwad)"
+# 5-minute miniature soak: the real schedule's simulated timeline at speed 120
+# (10 simulated h in 300 s wall), heartbeats every 10 s, then check_soak.py.
+# Needs a clean, committed tree (run_soak.sh refuses otherwise). The run dir
+# under /tmp is kept as evidence; its path is printed.
+SOAK_MINI_COMPRESS := 120
+SOAK_MINI_HOURS := 10
+soakcheck: $(BINS)
+	@set -e; d=$$(mktemp -d /tmp/gh-soak.XXXXXX); \
+	echo "== soakcheck: miniature SIMULATED soak in $$d/run (about 5 min)"; \
+	SOAK_COMPRESS=$(SOAK_MINI_COMPRESS) SOAK_HB_SEC=10 \
+	    scripts/soak/run_soak.sh $$d/run $(SOAK_MINI_HOURS); \
+	pid=$$(sed -n 's/^supervisor_pid=//p' $$d/run/soak_meta.txt); \
+	limit=$$(( $(SOAK_MINI_HOURS) * 3600 / $(SOAK_MINI_COMPRESS) + 90 )); waited=0; \
+	while [ -d /proc/$$pid ] && [ $$waited -lt $$limit ]; do \
+	    sleep 10; waited=$$((waited + 10)); \
+	    echo "== soakcheck: $$waited s: $$(tail -n 1 $$d/run/injections.log | cut -f 1,4,7)"; \
+	done; \
+	if [ -d /proc/$$pid ]; then \
+	    echo "== soakcheck: supervisor $$pid still running after $$limit s: SIGTERM (check will fail)"; \
+	    kill -TERM $$pid || true; sleep 15; \
+	fi; \
+	sleep 2; rc=0; python3 scripts/soak/check_soak.py $$d/run || rc=$$?; \
+	echo "== soakcheck: report $$d/run/soak_report.md (rc=$$rc)"; exit $$rc
 
 clean:
 	rm -rf $(BUILD)

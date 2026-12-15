@@ -254,6 +254,21 @@ $GH_RUN_DIR/
                   appended, O_APPEND
 ```
 
+**Soak files** (*Proposed by Awwad (2026-12-14), pending Abdullah*). These are
+written only by `scripts/soak` and are never read by the system's processes:
+- `soak_meta.txt` (run_soak.sh): key=value. It holds the git hash, the dirty flag,
+  host, start time, hours, compress/speed, heartbeat interval, the run dir's
+  filesystem type, the load average at start, and the supervisor and inject.py pids.
+- `injections.log` (inject.py): the ground truth of the fault schedule. It is
+  append-only, with one fsynced tab-separated line per action (`wall_iso wall_ns
+  sim_s step action target result details`).
+- `supervisor.stdout`, `inject.stdout`: the nohup'd stdout/stderr.
+- `soak_report.md`, `heartbeats.csv`, `rss.png`, `records.png` (check_soak.py).
+
+inject.py appends to `events.txt` by the evfile_append rules below (there is no
+CLI yet). Because it cannot run the admission check, it verifies that every
+worker logs `events.txt line N applied`.
+
 **status file.** Written by the hub to `status.tmp` then `rename()`d over
 `status`, so readers (CLI, soak checker) never see a partial file. Always
 contains at least `backend=SIMULATED|REPLAY|REAL` and a timestamp; the other
