@@ -511,10 +511,21 @@ in his review of this change.* Code: `include/sensor.h`,
     3 × 1 s alone, three misses in a row (~2.7% per slot) would flap the
     health about once a minute.
   - Before the first record, staleness is counted from hub start.
-  - `analysis_sensor_health` is called only when this state changes. A new
-    connection or worker never sets OK by itself.
+  - A new connection or worker never sets OK by itself.
+  - This health is the hub's own (logs, `sensor.<S>.state`). It is **not**
+    forwarded to the analysis, which sees record status through
+    `analysis_feed` and judges staleness itself (§2).
   - The hub cannot see worker heartbeats, so it reports silence as staleness
     only. Deciding that a worker is hung is the supervisor's job.
+- **Process down → analysis** (§2). The hub calls
+  `analysis_sensor_health(s, FAULT)` only when the **last** open connection
+  bound to sensor `s` is ended by the peer (EOF, ECONNRESET or another recv
+  error), and logs `<S>: last connection ended (<why>): analysis marks the
+  sensor process down until its next record`. It never calls it for a
+  connection it closes itself (protocol error, shutdown), for FAULT records,
+  or for staleness, and it never sends OK or DEGRADED. A worker that drops
+  and reopens its uplink without dying also counts as down until its next
+  record (at most the uplink backoff).
 - **Heartbeat.** Same rules as the workers (`GH_HEARTBEAT_FD` checks, EPIPE or
   parent change → clean exit 0), one byte per 1 s tick.
 - **Accept errors.** On EMFILE/ENFILE (or any other persistent `accept4`

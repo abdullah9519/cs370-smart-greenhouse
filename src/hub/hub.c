@@ -166,7 +166,8 @@ static void health_changed(struct hub *h, int s, const struct hub_hev *ev, const
     else
         LOG_WARN("%s health %s -> %s (%s)", sname(s), hub_health_name(ev->prev),
                  hub_health_name(eff), cause);
-    analysis_sensor_health((enum gh_sensor)s, (enum gh_status)eff);
+    /* Not forwarded to the analysis: it sees record status through
+     * analysis_feed and judges staleness itself (CONTRACT §2). */
 }
 
 /* ---------------------------------------------------------- connections */
@@ -184,6 +185,26 @@ static void close_conn(struct hub *h, struct hub_conn *c, const char *why)
         log_errno("close(connection)");
     hub_conn_reset(c);
     (void)h;
+}
+
+/* The peer ended the connection (EOF, reset, recv error). If it was the
+ * last open connection bound to its sensor, the hub's best evidence is
+ * that the worker process is gone: tell the analysis (CONTRACT §2), which
+ * marks the sensor DOWN until its next record. Connections the hub closes
+ * itself (protocol error, shutdown) do not come here. */
+static void peer_gone(struct hub *h, struct hub_conn *c, const char *why)
+{
+    int s = c->sensor;
+    close_conn(h, c, why);
+    if (s < 0)
+        return;
+    for (int i = 0; i < HUB_MAX_CONNS; i++)
+        if (h->conns[i].fd >= 0 && h->conns[i].sensor == s)
+            return; /* another connection (e.g. the new worker) still serves s */
+    LOG_INFO("%s: last connection ended (%s): analysis marks the sensor process down until "
+             "its next record",
+             sname(s), why);
+    analysis_sensor_health((enum gh_sensor)s, GH_STATUS_FAULT);
 }
 
 static void on_record(struct hub *h, struct hub_conn *c, const struct gh_msg *m, uint64_t now)
@@ -228,15 +249,15 @@ static void drain(struct hub *h, struct hub_conn *c, uint64_t now)
             if (errno == EAGAIN || errno == EWOULDBLOCK)
                 return;
             if (errno == ECONNRESET) {
-                close_conn(h, c, "connection reset");
+                peer_gone(h, c, "connection reset");
                 return;
             }
             log_errno("recv(connection)");
-            close_conn(h, c, "recv error");
+            peer_gone(h, c, "recv error");
             return;
         }
         if (n == 0) {
-            close_conn(h, c, "EOF");
+            peer_gone(h, c, "EOF");
             return;
         }
         struct gh_msg m;
