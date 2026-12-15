@@ -1,0 +1,73 @@
+10:20:09 supervisor pid 10
+10:20:09 no status
+10:20:11 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=OK 
+10:20:13 backend=SIMULATED analysis.degraded=0 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=OK 
+10:20:15 backend=SIMULATED analysis.degraded=0 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=OK 
+10:20:17 backend=SIMULATED analysis.degraded=0 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=OK 
+10:20:19 backend=SIMULATED analysis.degraded=0 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=OK 
+10:20:21 backend=SIMULATED analysis.degraded=0 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=OK 
+10:20:23 backend=SIMULATED analysis.degraded=0 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=OK 
+10:20:25 === inject: unplug SOIL (30 sim min = 30 wall s), starting in 2 wall s
+appended: unplug SOIL 907 2707 0 0 (sim now 787)
+10:20:25 backend=SIMULATED analysis.degraded=0 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=OK 
+10:20:27 backend=SIMULATED analysis.degraded=0 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=OK 
+10:20:29 backend=SIMULATED analysis.degraded=0 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=OK 
+10:20:31 backend=SIMULATED analysis.degraded=0 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=OK 
+10:20:33 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=ALERT 
+10:20:35 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=ALERT 
+10:20:37 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=ALERT 
+10:20:39 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=ALERT 
+10:20:41 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=ALERT 
+10:20:43 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=ALERT 
+10:20:45 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=ALERT 
+10:20:47 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=ALERT 
+10:20:49 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=ALERT 
+10:20:51 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=ALERT 
+10:20:53 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=ALERT 
+10:20:55 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=ALERT 
+10:20:57 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=ALERT 
+10:20:59 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=ALERT 
+10:21:01 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=ALERT 
+10:21:03 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:05 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:07 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:09 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:11 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:13 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:15 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:17 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:19 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:21 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:23 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:25 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:27 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:29 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:31 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:33 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:35 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:37 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:39 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:41 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:43 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:45 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:47 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:49 backend=SIMULATED analysis.degraded=0 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=OK 
+10:21:51 backend=SIMULATED analysis.degraded=0 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=OK 
+10:21:53 backend=SIMULATED analysis.degraded=0 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=OK 
+10:21:55 === kill -9 CLIMATE worker
+/smoke.sh: line 17: /proc/285/cmdline: No such file or directory
+10:21:55 CLIMATE pid 17
+10:21:55 backend=SIMULATED analysis.degraded=0 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=OK 
+10:21:57 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:21:59 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:22:01 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:22:03 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:22:05 backend=SIMULATED analysis.degraded=1 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=RECOVERING 
+10:22:07 backend=SIMULATED analysis.degraded=0 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=OK 
+10:22:09 backend=SIMULATED analysis.degraded=0 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=OK 
+10:22:11 backend=SIMULATED analysis.degraded=0 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=OK 
+10:22:13 backend=SIMULATED analysis.degraded=0 analysis.SOIL_DRYING.state=OK analysis.HEAT_STRESS.state=OK analysis.SENSOR_SUSPECT.state=OK 
+/smoke.sh: line 17: /proc/360/cmdline: No such file or directory
+10:22:15 new CLIMATE pid 311
+10:22:15 === SIGTERM supervisor
+10:22:15 supervisor exit 0
