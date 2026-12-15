@@ -209,8 +209,10 @@ optional: a hub that uses only the six calls above still works.
 1. **Startup grace** (behavior, not API). A sensor **never seen** since
    `init` stays UNKNOWN (its diagnoses degraded, no SUSPECT ALERT) until
    `max(10 periods, 60 s + 1 period)` of wall time after the first tick;
-   then it becomes STALE (SUSPECT ALERT). The 60 s matches the sim.conf
-   epoch lead (§3), and the period covers the worker's connect backoff.
+   then it becomes STALE (SUSPECT ALERT). The supervisor puts the sim.conf
+   epoch 3 s ahead (`SUP_EPOCH_AHEAD_NS`), well inside the 60 s, which is
+   the most a worker accepts (§3); the period covers the worker's connect
+   backoff.
    **Ask Awwad:** the hub's start order, and whether 60 s is enough. The
    exact value is `TH_STARTUP_GRACE_WALL_S` in
    `src/analysis/analysis_internal.h`.
