@@ -33,6 +33,7 @@ static const struct verb verbs[] = {
     {"history", ctl_cmd_history},
     {"alerts", ctl_cmd_alerts},
     {"heartbeat", ctl_cmd_heartbeat},
+    {"inject", ctl_cmd_inject},
 };
 
 int ctl_main(int argc, char **argv, FILE *out, FILE *err)

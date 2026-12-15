@@ -14,9 +14,12 @@
 #include <unistd.h>
 
 #include "cli.h"
+#include "evfile.h"
 #include "log.h"
 #include "msg.h"
 #include "runner.h"
+#include "sim.h"
+#include "simconf.h"
 #include "store.h"
 #include "tmpdir.h"
 
@@ -261,6 +264,66 @@ static void fx_sup_log(uint64_t now, uint64_t r1_ago, uint64_t r2_ago, const cha
     n += snprintf(b + n, sizeof b - (size_t)n, "%s", tail);
     if (n <= 0 || (size_t)n >= sizeof b || write_text("logs/supervisor.log", b) != 0)
         exit(99);
+}
+
+static uint64_t now_mono(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * NS + (uint64_t)ts.tv_nsec;
+}
+
+/* sim.conf (sim t = 0 was g_epoch_ago_s ago, speed 10, default periods
+ * 5000/1000/1000 ms) and an events.txt with only its header, as the
+ * supervisor writes them for a new run. g_epoch_ago_s is 1000 s, or less
+ * when CLOCK_MONOTONIC itself is smaller (a VM booted minutes ago: Docker
+ * Desktop), so the epoch never wraps below 0. */
+#define FX_SPEED 10u
+static uint64_t g_epoch_ago_s;
+static void fx_run_files(const char *boot_id)
+{
+    struct simconf sc;
+    simconf_defaults(&sc);
+    sc.speed = FX_SPEED;
+    uint64_t mono = now_mono();
+    g_epoch_ago_s = mono / NS > 1001u ? 1000u : (mono / NS > 1u ? mono / NS - 1u : 0u);
+    sc.epoch_mono_ns = mono - g_epoch_ago_s * NS;
+    sc.epoch_real_ns = now_real() - g_epoch_ago_s * NS;
+    snprintf(sc.boot_id, sizeof sc.boot_id, "%s", boot_id ? boot_id : "");
+    char p[768];
+    snprintf(p, sizeof p, "%s/sim.conf", g_dir);
+    if (simconf_write_atomic(p, &sc) != 0)
+        exit(99);
+    snprintf(p, sizeof p, "%s/%s", g_dir, EVFILE_NAME);
+    if (evfile_create(p) != 0)
+        exit(99);
+}
+
+/* Whole events.txt into buf (NUL-terminated). */
+static void read_events(char *buf, size_t cap)
+{
+    char p[768];
+    snprintf(p, sizeof p, "%s/%s", g_dir, EVFILE_NAME);
+    FILE *f = fopen(p, "r");
+    size_t n = f ? fread(buf, 1, cap - 1, f) : 0;
+    buf[n] = '\0';
+    if (f)
+        fclose(f);
+}
+
+/* The last line of events.txt, parsed. 0 or -1. */
+static int last_event(struct sim_event *e)
+{
+    char buf[8192];
+    read_events(buf, sizeof buf);
+    size_t n = strlen(buf);
+    if (n == 0 || buf[n - 1] != '\n')
+        return -1;
+    buf[--n] = '\0';
+    char *start = strrchr(buf, '\n');
+    start = start ? start + 1 : buf;
+    const char *why;
+    return evfile_parse_line(start, strlen(start), e, &why);
 }
 
 /* A pid that is certainly not running: a child that has exited and been
@@ -517,6 +580,126 @@ static void test_heartbeat_restarted_and_missing(void)
     fx_end();
 }
 
+/* ---- inject ---- */
+
+static void test_inject_unplug(void)
+{
+    fx_begin("cli_inj");
+    fx_status(now_real(), (long)getpid(), 1);
+    uint64_t m_pre = now_mono(); /* fx_run_files sets epoch = (its own now) - 1000 s */
+    fx_run_files(NULL);
+    CHECK_EQ_INT(ctl("inject", "unplug", "SOIL", "60", NULL), 0);
+    uint64_t m_post = now_mono();
+    CHECK(strncmp(g_out, "DATA: SIMULATED", 15) == 0);
+    CHECK(has(g_out, "injected into"));
+    CHECK(has(g_out, "lasts 60 s (wall clock; speed 10, so 600 simulated s)"));
+    struct sim_event e;
+    CHECK_EQ_INT(last_event(&e), 0);
+    CHECK(e.type == SIM_EV_UNPLUG);
+    CHECK(e.target == GH_SENSOR_SOIL);
+    CHECK(e.mag == 0.0 && e.prob == 0.0);
+    CHECK(e.end_s - e.start_s == 600.0); /* 60 wall s x speed 10 */
+    /* The CLI read sim now = (mono - epoch) x speed somewhere between
+     * ago x 10 and (ago + (m_post - m_pre)) x 10 simulated s. The lead is
+     * 1 s + 2 x 5000 ms (SOIL period) = 11 wall s = 110 simulated s, and
+     * start is rounded up to a whole second. */
+    double lo = (double)g_epoch_ago_s * FX_SPEED + 110.0;
+    double hi = ((double)g_epoch_ago_s + (double)(m_post - m_pre) / 1e9) * FX_SPEED + 111.0;
+    CHECK(g_epoch_ago_s >= 60); /* the test means something only with some history */
+    CHECK(e.start_s >= lo);
+    CHECK(e.start_s <= hi);
+    CHECK(e.start_s == floor(e.start_s)); /* whole simulated seconds */
+
+    /* Same sensor, overlapping window: the workers would reject it, so the
+     * CLI refuses it and the file is unchanged. */
+    char a[8192], b[8192];
+    read_events(a, sizeof a);
+    CHECK_EQ_INT(ctl("inject", "stuck", "SOIL", "30", NULL), 1);
+    CHECK(has(g_err, "refused, nothing written"));
+    read_events(b, sizeof b);
+    CHECK(strcmp(a, b) == 0);
+
+    /* Another sensor at the same time is fine; CLIMATE's lead is shorter
+     * (1 s + 2 x 1000 ms). */
+    CHECK_EQ_INT(ctl("inject", "stuck", "CLIMATE", "30", NULL), 0);
+    CHECK_EQ_INT(last_event(&e), 0);
+    CHECK(e.type == SIM_EV_STUCK && e.target == GH_SENSOR_CLIMATE);
+    CHECK(e.end_s - e.start_s == 300.0);
+    fx_end();
+}
+
+static void test_inject_spike(void)
+{
+    fx_begin("cli_inj2");
+    fx_status(now_real(), (long)getpid(), 1);
+    fx_run_files(NULL);
+    struct sim_event e;
+    CHECK_EQ_INT(ctl("inject", "spike", "LIGHT", "20", NULL), 0);
+    CHECK_EQ_INT(last_event(&e), 0);
+    CHECK(e.type == SIM_EV_SPIKE && e.target == GH_SENSOR_LIGHT);
+    CHECK(e.mag == 50000.0 && e.prob == 0.2); /* defaults */
+    CHECK_EQ_INT(ctl("inject", "spike", "CLIMATE", "20", "--mag", "-5.5", "--prob", "0.5", NULL), 0);
+    CHECK_EQ_INT(last_event(&e), 0);
+    CHECK(e.target == GH_SENSOR_CLIMATE && e.mag == -5.5 && e.prob == 0.5);
+    CHECK_EQ_INT(ctl("inject", "spike", "SOIL", "20", "--prob", "1", NULL), 0);
+    CHECK_EQ_INT(last_event(&e), 0);
+    CHECK(e.target == GH_SENSOR_SOIL && e.mag == 40.0 && e.prob == 1.0);
+    fx_end();
+}
+
+static void test_inject_table_full(void)
+{
+    fx_begin("cli_inj3");
+    fx_status(now_real(), (long)getpid(), 1);
+    fx_run_files(NULL);
+    char p[768];
+    snprintf(p, sizeof p, "%s/%s", g_dir, EVFILE_NAME);
+    for (int k = 0; k < SIM_MAX_EVENTS; k++) { /* "normal" has no built-in events */
+        struct sim_event d = {SIM_EV_DRIFT, GH_SENSOR_LIGHT, 2e6 + k * 1000.0,
+                              2e6 + k * 1000.0 + 500.0, 10.0, 0.0};
+        CHECK_EQ_INT(evfile_append(p, &d), 0);
+    }
+    char a[8192], b[8192];
+    read_events(a, sizeof a);
+    CHECK_EQ_INT(ctl("inject", "unplug", "SOIL", "10", NULL), 1);
+    CHECK(has(g_err, "event table is full (16/16"));
+    read_events(b, sizeof b);
+    CHECK(strcmp(a, b) == 0);
+    fx_end();
+}
+
+static void test_inject_not_running(void)
+{
+    fx_begin("cli_inj4");
+    fx_run_files(NULL);
+    char a[8192], b[8192];
+    read_events(a, sizeof a);
+    CHECK_EQ_INT(ctl("inject", "unplug", "SOIL", "10", NULL), 3); /* no status file */
+    fx_status(now_real() - 3600 * NS, (long)getpid(), 1);
+    CHECK_EQ_INT(ctl("inject", "unplug", "SOIL", "10", NULL), 3); /* stale status */
+    CHECK(has(g_err, "stale"));
+    read_events(b, sizeof b);
+    CHECK(strcmp(a, b) == 0);
+
+    fx_status(now_real(), (long)getpid(), 1);
+    char ev[768], conf[768];
+    snprintf(ev, sizeof ev, "%s/%s", g_dir, EVFILE_NAME);
+    snprintf(conf, sizeof conf, "%s/sim.conf", g_dir);
+    CHECK_EQ_INT(unlink(ev), 0);
+    CHECK_EQ_INT(ctl("inject", "unplug", "SOIL", "10", NULL), 3);
+    CHECK(has(g_err, "no events file"));
+    CHECK_EQ_INT(unlink(conf), 0);
+    CHECK_EQ_INT(ctl("inject", "unplug", "SOIL", "10", NULL), 3);
+    CHECK(has(g_err, "no sim.conf"));
+
+    /* sim.conf of another boot: its monotonic epoch means nothing here (on
+     * a system with no boot id, the CLI cannot check it and refuses too). */
+    fx_run_files("00000000-0000-4000-8000-000000000000");
+    CHECK_EQ_INT(ctl("inject", "unplug", "SOIL", "10", NULL), 3);
+    CHECK(has(g_err, "boot"));
+    fx_end();
+}
+
 /* ---- bad arguments ---- */
 
 static void test_bad_args(void)
@@ -545,6 +728,22 @@ static void test_bad_args(void)
     CHECK_EQ_INT(ctl("alerts", "1", "2", NULL), 2);
     CHECK(has(g_err, "usage:"));
     CHECK_EQ_INT(ctl("heartbeat", "now", NULL), 2);
+    CHECK_EQ_INT(ctl("inject", NULL), 2);
+    CHECK_EQ_INT(ctl("inject", "unplug", "SOIL", NULL), 2);
+    CHECK_EQ_INT(ctl("inject", "heat", "SOIL", "10", NULL), 2); /* not a CLI fault */
+    CHECK(has(g_err, "unknown fault 'heat'"));
+    CHECK_EQ_INT(ctl("inject", "unplug", "soil", "10", NULL), 2);
+    CHECK_EQ_INT(ctl("inject", "unplug", "SOIL", "0", NULL), 2);
+    CHECK_EQ_INT(ctl("inject", "unplug", "SOIL", "86401", NULL), 2);
+    CHECK_EQ_INT(ctl("inject", "unplug", "SOIL", "1e3", NULL), 2);
+    CHECK_EQ_INT(ctl("inject", "unplug", "SOIL", "10", "--mag", "5", NULL), 2);
+    CHECK(has(g_err, "only for spike"));
+    CHECK_EQ_INT(ctl("inject", "spike", "SOIL", "10", "--mag", NULL), 2);
+    CHECK_EQ_INT(ctl("inject", "spike", "SOIL", "10", "--mag", "0", NULL), 2);
+    CHECK_EQ_INT(ctl("inject", "spike", "SOIL", "10", "--mag", "nan", NULL), 2);
+    CHECK_EQ_INT(ctl("inject", "spike", "SOIL", "10", "--prob", "0", NULL), 2);
+    CHECK_EQ_INT(ctl("inject", "spike", "SOIL", "10", "--prob", "1.5", NULL), 2);
+    CHECK_EQ_INT(ctl("inject", "spike", "SOIL", "10", "--bogus", "1", NULL), 2);
     CHECK_EQ_INT(ctl("--help", NULL), 0);
     CHECK(has(g_out, "usage:"));
     fx_end();
@@ -568,6 +767,10 @@ int main(void)
     RUN(test_heartbeat_latest);
     RUN(test_heartbeat_stopped_and_stale);
     RUN(test_heartbeat_restarted_and_missing);
+    RUN(test_inject_unplug);
+    RUN(test_inject_spike);
+    RUN(test_inject_table_full);
+    RUN(test_inject_not_running);
     RUN(test_bad_args);
     return TEST_REPORT();
 }
