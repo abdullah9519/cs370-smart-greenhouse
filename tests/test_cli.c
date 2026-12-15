@@ -14,7 +14,10 @@
 #include <unistd.h>
 
 #include "cli.h"
+#include "log.h"
+#include "msg.h"
 #include "runner.h"
+#include "store.h"
 #include "tmpdir.h"
 
 #define NS 1000000000ull
@@ -127,6 +130,100 @@ static void fx_status(uint64_t ts_ns, long pid, int with_backend)
         exit(99);
 }
 
+/* "2026-12-14T10:00:00.123Z", as log.c writes it. */
+static void log_time(uint64_t ns, char *out, size_t cap)
+{
+    time_t t = (time_t)(ns / NS);
+    struct tm tm;
+    gmtime_r(&t, &tm);
+    char b[32];
+    strftime(b, sizeof b, "%Y-%m-%dT%H:%M:%S", &tm);
+    snprintf(out, cap, "%s.%03uZ", b, (unsigned)((ns % NS) / 1000000u));
+}
+
+static void fx_mkdir(const char *rel)
+{
+    char p[768];
+    snprintf(p, sizeof p, "%s/%s", g_dir, rel);
+    if (mkdir(p, 0755) != 0 && errno != EEXIST)
+        exit(99);
+}
+
+/* Stored records (Mechanism D), relative to now:
+ *   SOIL    -120 min 10.0 (outside a 60 min window), -30 min 40.0,
+ *           -20 min 50.0, -15 min 60.0, -10 min FAULT (NaN)
+ *   CLIMATE -25 min 20.0 C / 50 %, -5 min 30.0 C / 70 %
+ *   LIGHT   -5 min 12000 lux */
+static void fx_store(uint64_t now)
+{
+    char p[768];
+    snprintf(p, sizeof p, "%s/data", g_dir);
+    struct gh_store *st = gh_store_open(p, NULL);
+    if (!st)
+        exit(99);
+    struct {
+        enum gh_sensor s;
+        int min_ago;
+        enum gh_status status;
+        double a, b;
+    } rs[] = {
+        {GH_SENSOR_SOIL, 120, GH_STATUS_OK, 10.0, 0},
+        {GH_SENSOR_SOIL, 30, GH_STATUS_OK, 40.0, 0},
+        {GH_SENSOR_CLIMATE, 25, GH_STATUS_OK, 20.0, 50.0},
+        {GH_SENSOR_SOIL, 20, GH_STATUS_OK, 50.0, 0},
+        {GH_SENSOR_SOIL, 15, GH_STATUS_OK, 60.0, 0},
+        {GH_SENSOR_SOIL, 10, GH_STATUS_FAULT, NAN, 0},
+        {GH_SENSOR_CLIMATE, 5, GH_STATUS_OK, 30.0, 70.0},
+        {GH_SENSOR_LIGHT, 5, GH_STATUS_OK, 12000.0, 0},
+    };
+    uint64_t seq[GH_SENSOR_COUNT] = {0, 0, 0};
+    for (size_t i = 0; i < sizeof rs / sizeof rs[0]; i++) {
+        struct gh_msg m;
+        gh_msg_init(&m, rs[i].s, GH_BACKEND_SIM);
+        m.status = rs[i].status;
+        m.seq = seq[rs[i].s]++;
+        m.t_sample_ns = now - (uint64_t)rs[i].min_ago * 60u * NS;
+        if (rs[i].s == GH_SENSOR_SOIL)
+            m.soil_pct = rs[i].a;
+        else if (rs[i].s == GH_SENSOR_CLIMATE) {
+            m.temp_c = rs[i].a;
+            m.rh_pct = rs[i].b;
+        } else
+            m.lux = rs[i].a;
+        if (gh_store_append(st, &m) != 0)
+            exit(99);
+    }
+    if (gh_store_close(st) != 0)
+        exit(99);
+}
+
+/* logs/hub.log with diagnosis changes at -30 min, -3 h and -30 h, plus lines
+ * the CLI must ignore. */
+static void fx_hub_log(uint64_t now)
+{
+    fx_mkdir("logs");
+    char t1[40], t2[40], t3[40], t4[40], b[2048];
+    log_time(now - 30 * 60 * NS, t1, sizeof t1);
+    log_time(now - 3 * 3600 * NS, t2, sizeof t2);
+    log_time(now - 30 * 3600 * NS, t3, sizeof t3);
+    log_time(now - 60 * NS, t4, sizeof t4);
+    snprintf(b, sizeof b,
+             "%s INFO  hub[77] [SIMULATED] startup: gh_hub m3\n"
+             "%s INFO  hub[77] [SIMULATED] analysis: diag HEAT_STRESS OK -> WATCH conf=0.40: "
+             "old one (SIMULATED data)\n"
+             "%s WARN  hub[77] [SIMULATED] analysis: diag SENSOR_SUSPECT OK -> ALERT conf=0.95 "
+             "degraded: LIGHT unplugged: FAULT records (SIMULATED data)\n"
+             "%s WARN  hub[77] [SIMULATED] analysis: sensor LIGHT OK -> FAULT: unplugged "
+             "(SIMULATED data)\n"
+             "%s INFO  hub[77] [SIMULATED] analysis: diag SOIL_DRYING OK -> WATCH conf=0.62: "
+             "soil falling 1.2 %%/h (SIMULATED data)\n"
+             "garbage line analysis: diag X Y -> Z conf=1: no timestamp\n"
+             "%s INFO  hub[77] [SIMULATED] stats: records=900\n",
+             t3, t3, t2, t2, t1, t4);
+    if (write_text("logs/hub.log", b) != 0)
+        exit(99);
+}
+
 /* A pid that is certainly not running: a child that has exited and been
  * reaped (pids are not reused that quickly). */
 static long dead_pid(void)
@@ -223,6 +320,93 @@ static void test_status_no_analysis(void)
     fx_end();
 }
 
+/* ---- history ---- */
+
+static void test_history_soil(void)
+{
+    fx_begin("cli_hist");
+    uint64_t now = now_real();
+    fx_store(now);
+    CHECK_EQ_INT(ctl("history", "SOIL", "60", NULL), 0);
+    CHECK(strncmp(g_out, "DATA: SIMULATED", 15) == 0);
+    CHECK(has(g_out, "summary: 4 readings, 1 FAULT")); /* the -120 min one is outside */
+    CHECK(has(g_out, "soil_pct n=3 min=40.000 mean=50.000 max=60.000")); /* NaN skipped */
+    CHECK(!has(g_out, "10.000"));
+    CHECK(has(g_out, "nan"));
+    CHECK(has(g_out, "SIMULATED\n")); /* every row carries its label */
+    CHECK_EQ_INT(ctl("history", "SOIL", "180", NULL), 0);
+    CHECK(has(g_out, "summary: 5 readings, 1 FAULT"));
+    CHECK(has(g_out, "soil_pct n=4 min=10.000 mean=40.000 max=60.000"));
+    fx_end();
+}
+
+static void test_history_climate_light(void)
+{
+    fx_begin("cli_hist2");
+    uint64_t now = now_real();
+    fx_store(now);
+    CHECK_EQ_INT(ctl("history", "CLIMATE", "60", NULL), 0);
+    CHECK(has(g_out, "summary: 2 readings, 0 FAULT"));
+    CHECK(has(g_out, "temp_c   n=2 min=20.000 mean=25.000 max=30.000"));
+    CHECK(has(g_out, "rh_pct   n=2 min=50.000 mean=60.000 max=70.000"));
+    CHECK_EQ_INT(ctl("history", "CLIMATE", "10", NULL), 0); /* only the -5 min one */
+    CHECK(has(g_out, "summary: 1 readings"));
+    CHECK_EQ_INT(ctl("history", "LIGHT", "60", NULL), 0);
+    CHECK(has(g_out, "lux      n=1 min=12000.000 mean=12000.000 max=12000.000"));
+    fx_end();
+}
+
+static void test_history_empty_and_missing(void)
+{
+    fx_begin("cli_hist3");
+    CHECK_EQ_INT(ctl("history", "SOIL", "60", NULL), 3); /* no data/ at all */
+    CHECK(has(g_err, "no storage directory"));
+    fx_mkdir("data");
+    CHECK_EQ_INT(ctl("history", "SOIL", "60", NULL), 0); /* empty store */
+    CHECK(strncmp(g_out, "DATA: none", 10) == 0);
+    CHECK(has(g_out, "no SOIL readings in the last 60 min"));
+    fx_end();
+}
+
+/* ---- alerts ---- */
+
+static void test_alerts(void)
+{
+    fx_begin("cli_alerts");
+    uint64_t now = now_real();
+    fx_hub_log(now);
+    CHECK_EQ_INT(ctl("alerts", NULL), 0); /* default: 24 h */
+    CHECK(strncmp(g_out, "DATA: SIMULATED", 15) == 0);
+    CHECK(has(g_out, "2 state changes, 1 into ALERT"));
+    CHECK(has(g_out, "SOIL_DRYING"));
+    CHECK(has(g_out, "OK -> WATCH"));
+    CHECK(has(g_out, "SENSOR_SUSPECT"));
+    CHECK(has(g_out, "OK -> ALERT"));
+    CHECK(has(g_out, " 0.95 yes      LIGHT unplugged: FAULT records (SIMULATED data)  [SIMULATED]"));
+    CHECK(has(g_out, " 0.62 no       soil falling 1.2 %/h"));
+    CHECK(!has(g_out, "old one"));
+    CHECK(!has(g_out, "analysis: sensor"));
+    CHECK(!has(g_out, "no timestamp"));
+    CHECK_EQ_INT(ctl("alerts", "1", NULL), 0);
+    CHECK(has(g_out, "1 state changes, 0 into ALERT"));
+    CHECK_EQ_INT(ctl("alerts", "48", NULL), 0);
+    CHECK(has(g_out, "3 state changes, 1 into ALERT"));
+    CHECK(has(g_out, "old one"));
+    fx_end();
+}
+
+static void test_alerts_none_and_missing(void)
+{
+    fx_begin("cli_alerts2");
+    CHECK_EQ_INT(ctl("alerts", NULL), 3);
+    CHECK(has(g_err, "no hub log"));
+    fx_mkdir("logs");
+    CHECK_EQ_INT(write_text("logs/hub.log", "2026-01-01T00:00:00.000Z INFO  hub[1] [SIMULATED] x\n"), 0);
+    CHECK_EQ_INT(ctl("alerts", NULL), 0);
+    CHECK(has(g_out, "no diagnosis state changes in the last 24 h"));
+    fx_end();
+}
+
 /* ---- bad arguments ---- */
 
 static void test_bad_args(void)
@@ -234,6 +418,22 @@ static void test_bad_args(void)
     CHECK_EQ_INT(ctl("bogus", NULL), 2);
     CHECK(has(g_err, "unknown command 'bogus'"));
     CHECK_EQ_INT(ctl("status", "extra", NULL), 2);
+    CHECK_EQ_INT(ctl("history", NULL), 2);
+    CHECK_EQ_INT(ctl("history", "SOIL", NULL), 2);
+    CHECK_EQ_INT(ctl("history", "soil", "60", NULL), 2); /* exact upper case */
+    CHECK(has(g_err, "unknown sensor 'soil'"));
+    CHECK_EQ_INT(ctl("history", "SOIL", "0", NULL), 2);
+    CHECK_EQ_INT(ctl("history", "SOIL", "-5", NULL), 2);
+    CHECK_EQ_INT(ctl("history", "SOIL", "10x", NULL), 2);
+    CHECK_EQ_INT(ctl("history", "SOIL", " 10", NULL), 2);
+    CHECK_EQ_INT(ctl("history", "SOIL", "99999999999999999999999", NULL), 2);
+    CHECK_EQ_INT(ctl("history", "SOIL", "525601", NULL), 2);
+    CHECK_EQ_INT(ctl("history", "SOIL", "60", "x", NULL), 2);
+    CHECK_EQ_INT(ctl("alerts", "0", NULL), 2);
+    CHECK_EQ_INT(ctl("alerts", "8761", NULL), 2);
+    CHECK_EQ_INT(ctl("alerts", "1.5", NULL), 2);
+    CHECK_EQ_INT(ctl("alerts", "1", "2", NULL), 2);
+    CHECK(has(g_err, "usage:"));
     CHECK_EQ_INT(ctl("--help", NULL), 0);
     CHECK(has(g_out, "usage:"));
     fx_end();
@@ -241,12 +441,18 @@ static void test_bad_args(void)
 
 int main(void)
 {
+    log_init("test_cli", NULL);
     RUN(test_status_fresh);
     RUN(test_status_stale);
     RUN(test_status_missing);
     RUN(test_status_dead_pid);
     RUN(test_status_malformed);
     RUN(test_status_no_analysis);
+    RUN(test_history_soil);
+    RUN(test_history_climate_light);
+    RUN(test_history_empty_and_missing);
+    RUN(test_alerts);
+    RUN(test_alerts_none_and_missing);
     RUN(test_bad_args);
     return TEST_REPORT();
 }

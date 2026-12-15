@@ -30,6 +30,8 @@ struct verb {
 
 static const struct verb verbs[] = {
     {"status", ctl_cmd_status},
+    {"history", ctl_cmd_history},
+    {"alerts", ctl_cmd_alerts},
 };
 
 int ctl_main(int argc, char **argv, FILE *out, FILE *err)
