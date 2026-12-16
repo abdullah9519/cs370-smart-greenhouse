@@ -681,8 +681,17 @@ characters become spaces).
   - The final `orderly shutdown` line.
 
 ### CLI (greenhousectl)
-*Proposed (B4) by Abdullah, pending Awwad.* Code: `include/cli.h`,
-`src/cli/`, binary `build/greenhousectl`; usage in `README.md`.
+*Proposed (B4) by Abdullah. Accepted by Awwad (2026-12-16), with open notes:*
+1. The heartbeat stale limit uses the CLI's own `GH_SUP_HEARTBEAT_SEC`, not
+   the supervisor's logged `heartbeat_sec`, so it is too lax when they
+   differ (e.g. `make soakcheck`: 125 s instead of 25 s).
+2. A stale status file, a dead hub pid and an unreadable boot id all exit 3;
+   this entry does not list them.
+3. The supervisor's `heartbeat: hub_status=missing (…)` form is handled but
+   not listed below.
+
+Code: `include/cli.h`, `src/cli/`, binary `build/greenhousectl`; usage in
+`README.md`.
 
 The CLI is a reader of formats that other components own. This entry lists
 exactly what it depends on, so a change to any of them is known to be a
