@@ -265,9 +265,10 @@ written only by `scripts/soak` and are never read by the system's processes:
 - `supervisor.stdout`, `inject.stdout`: the nohup'd stdout/stderr.
 - `soak_report.md`, `heartbeats.csv`, `rss.png`, `records.png` (check_soak.py).
 
-inject.py appends to `events.txt` by the evfile_append rules below (there is no
-CLI yet). Because it cannot run the admission check, it verifies that every
-worker logs `events.txt line N applied`.
+inject.py writes `events.txt` directly, by the evfile_append rules below.
+Because it cannot run the admission check, it verifies that every worker
+logs `events.txt line N applied`. `greenhousectl inject` (CLI section below)
+is the manual tool; it goes through `evfile_append_checked`.
 
 **status file.** Written by the hub to `status.tmp` then `rename()`d over
 `status`, so readers (CLI, soak checker) never see a partial file. Always

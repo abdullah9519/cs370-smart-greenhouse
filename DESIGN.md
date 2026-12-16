@@ -6,9 +6,10 @@ document in this repository. Interfaces are specified in `docs/CONTRACT.md`;
 the analysis rules and thresholds are specified in `docs/ANALYSIS.md`. When
 this file and those two disagree, those two win.
 
-Sections marked **Awwad to review** describe code that Awwad owns (store,
-hub, supervisor, run directory, logging). Abdullah wrote them from
-`docs/CONTRACT.md` and the source, and Awwad has not checked them yet.
+Sections marked **Reviewed by Awwad (2026-12-16)** describe code that Awwad
+owns (store, hub, supervisor, run directory, logging). Abdullah wrote them
+from `docs/CONTRACT.md` and the source, and Awwad checked them against the
+code on 2026-12-16.
 
 > **All data in this system today is SIMULATED.** The hardware is not
 > available (see §8). Every reading comes from the `SIM` backend and is
@@ -27,7 +28,7 @@ kept all the hardware. Awwad Alsubhi joined (`README.md`, `CLAUDE.md`).
 
 ## 2. Architecture
 
-**Awwad to review** (supervisor, hub, store, run directory).
+**Reviewed by Awwad (2026-12-16)** (supervisor, hub, store, run directory).
 
 ```
                         gh_supervisor  (one per run dir, holds supervisor.lock)
@@ -109,7 +110,7 @@ alarms.
 
 ### D: custom storage layer (`src/store`, `include/store.h`)
 
-**Awwad to review.**
+**Reviewed by Awwad (2026-12-16).**
 
 - **What.** An append-only, segmented record log of `gh_msg` records. It
   uses CRC-framed DATA and COMMIT records, batched `fsync`, segment
@@ -127,7 +128,7 @@ alarms.
 
 ### E: multi-process architecture with a supervisor (`src/hub`, `src/supervisor`, `src/sensors`)
 
-**Awwad to review** (hub, supervisor). The sensor workers are Abdullah's.
+**Reviewed by Awwad (2026-12-16)** (hub, supervisor). The sensor workers are Abdullah's.
 
 - **What.** One process per sensor (`gh_sensor`), a hub (`gh_hub`) that
   collects their records over a Unix-domain socket, and a supervisor
@@ -148,14 +149,14 @@ alarms.
 
 ## 5. Storage and data
 
-**Awwad to review.** Source: CONTRACT §5.
+**Reviewed by Awwad (2026-12-16).** Source: CONTRACT §5.
 
 | Question | Answer |
 |---|---|
 | What is stored | Every valid `gh_msg` record (64 bytes, with its `backend` byte) inside a 96-byte DATA record (`rec_no`, `t_append_ns`). There is also a 40-byte COMMIT record per flushed batch (`first_rec..last_rec`, `t_commit_ns`) |
-| Rate | 2.2 records/s at the default periods (§2), written in batches of 32 records or every 1000 ms, whichever comes first, each batch fsynced |
+| Rate | 2.2 records/s at the default periods (§2), written in batches of 32 records or every 1000 ms, whichever comes first, each batch fsynced. At the default rates the 1 s time limit sets the batch size, not 32: in the soak, 52 722 DATA records came in 14 501 COMMITs, about 3.6 records per batch |
 | Format | `[len u32][crc u32][payload]`, little-endian, CRC-32 over len + payload. Segments `seg-NNNNNNNNNN.log`, 1 MiB each (default) |
-| Retention | At most 64 segments (default), oldest deleted first, so at most 64 MiB on disk. 48 h at 2.2 records/s is about 380 000 DATA records (≈ 36 MB) plus at most one COMMIT per batch, which fits the bound. CONTRACT §5 gives the larger 3-records/s estimate (≈ 50 MB) |
+| Retention | At most 64 segments (default), oldest deleted first, so at most 64 MiB on disk. Measured in the soak: the store wrote 5 641 352 bytes in 6.66 h (`store close … bytes=5641352`, `logs/hub.log`), DATA and COMMIT records together. Scaled to 48 h that is about 41 MB, which fits the bound. CONTRACT §5 gives the larger 3-records/s estimate (≈ 50 MB) |
 | Power dies mid-write | At most one unflushed batch (32 records / 1 s) is lost. A torn tail of the last segment is truncated to the last valid record. DATA that was fsynced but has no COMMIT gets a RECOVERY COMMIT. Only the last segment can be torn, because every segment is fsynced before the next one is created. No corrupt record is ever returned to a reader |
 | Writers | One writer: the hub. It holds `flock` on `data/LOCK` and never forks. Readers take no lock |
 
@@ -195,10 +196,13 @@ Owner: Abdullah. Full design: `docs/ANALYSIS.md`.
 
 Columns: what fails, how it is detected, what the system does, how it
 recovers, and what the log shows. Behavior marked *(tested)* has a unit or
-process test. No row has been seen in a soak yet: the ~15 h soak is still running, and there is no 48 h soak (§8, §12). Rows
-for the store, hub and supervisor are **Awwad to review**.
+process test. The one SIMULATED soak (6.7 h, ended by a host reboot; §8)
+showed only the sensor kill -9 row (`kill_climate`) and the sensor unplug
+row (`unplug_soil`). The hub kill was planned but never ran. There is no
+48 h soak (§8, §12). Rows for the store, hub and supervisor are **Reviewed
+by Awwad (2026-12-16)**.
 
-### Sensor workers and the supervisor (Awwad to review)
+### Sensor workers and the supervisor (Reviewed by Awwad (2026-12-16))
 
 | Failure | Detected by | System does | Recovers | Log shows |
 |---|---|---|---|---|
@@ -210,7 +214,7 @@ for the store, hub and supervisor are **Awwad to review**.
 | Supervisor dies | Children: EPIPE on the heartbeat write, or `getppid()` changes | All children exit 0 on their own, so no orphans are left | `gh_supervisor --continue` resumes the same run (same `sim.conf` and `events.txt`) *(tested: `test_supervisor_crash`, `test_continue_keeps_files`)* | Each child's last line; then a new supervisor startup line with `mode=continue` |
 | Second supervisor on the same run dir | `flock` on `supervisor.lock` | The second one exits 1 | n/a *(tested: `test_second_supervisor_refused`)* | The refusal |
 
-### IPC and hub (Awwad to review; sender side is Abdullah's)
+### IPC and hub (Reviewed by Awwad (2026-12-16); sender side is Abdullah's)
 
 | Failure | Detected by | System does | Recovers | Log shows |
 |---|---|---|---|---|
@@ -222,11 +226,11 @@ for the store, hub and supervisor are **Awwad to review**.
 | Second hub | `connect()` to an existing `hub.sock` succeeds | The new hub exits 1 and leaves the socket alone | n/a | The supervisor logs that another hub answers on `hub.sock` |
 | fd table full (EMFILE/ENFILE) | `accept4` error | Listener paused until the next 1 s tick, so there is no busy loop | Next tick | Counted, logged rate-limited |
 
-### Storage (Awwad to review)
+### Storage (Reviewed by Awwad (2026-12-16))
 
 | Failure | Detected by | System does | Recovers | Log shows |
 |---|---|---|---|---|
-| `write` or `fsync` fails | Return value, logged with `log_errno` | Store goes FAILED. The hub keeps running without storage and counts `records_dropped_store_down`. A record whose flush failed counts as `records_uncertain`, never as dropped | Close + reopen at 1, 2, 4 … 30 s *(tested: injected faults in `test_store.c`, store fault in `test_hub.c`)* | One `STORE DEGRADED` and one `STORE RECOVERED` line per outage |
+| `write` or `fsync` fails | Return value, logged with `log_errno` | Store goes FAILED. The hub keeps running without storage and counts `records_dropped_store_down`. A record whose flush failed counts as `records_uncertain`, never as dropped | Close + reopen at 1, 2, 4 … 30 s *(tested: injected faults in `test_store.c`, store fault in `test_hub.c`)* | One `STORE DEGRADED` and one `STORE RECOVERED` line per outage. While the outage lasts, a `store still DEGRADED` WARN (attempts, records dropped, next try) at most once a minute (`HUB_STORE_SUMMARY_NS`) |
 | Crash or power cut mid-write | Recovery scan on open | Torn tail truncated. RECOVERY COMMIT written for uncommitted DATA. Mid-segment corruption is sealed, not truncated | Writing resumes at last durable `rec_no` + 1 *(tested: `test_store_crash.c`, kill -9 loop)* | Discarded bytes, last good rec_no/seq/sensor; ERROR for mid-segment corruption |
 | Disk fills over a long run | Bounded by design | Retention keeps at most 64 segments of 1 MiB | — | — |
 
@@ -283,7 +287,7 @@ claims REAL without evidence (`docs/ANALYSIS.md`).
 | Raspberry Pi + soil probe, BME280, light sensor | A simulator (`src/sim`) behind the HAL, on Linux (Docker `gcc:14` for asan/valgrind) | No real measurement anywhere in the project |
 | Real faults (an unplugged cable, a failing probe) | Injected faults: `unplug missing stuck spike drift` in `events.txt`, built-in scenarios, and held-out fault files for B5 | The faults have the shapes we designed. B5 adds held-out faults and seeds, but they come from the same simulator |
 | Ground truth from the real plant | The simulator's own truth files (`truth_*.csv`), never read by the analysis (`test_no_truth_leakage`) | Accuracy is measured against our own model of the plant |
-| A 48 h soak on live sensors (spec §3.4, §5) | One ~15 h soak of the full system on the SIMULATED backend (speed 1) | **The spec's 48 h requirement is not met.** The soak is less than a third of the required length, and it shows process, storage and supervision behavior, not sensor behavior |
+| A 48 h soak on live sensors (spec §3.4, §5) | One soak of the full system on the SIMULATED backend (speed 1), planned for 15 h. A host reboot ended it after 6.7 h | **The spec's 48 h requirement is not met.** The soak ran about 14 % of the required length. It shows process, storage and supervision behavior, not sensor behavior |
 
 **What simulation cannot show:**
 
@@ -305,12 +309,32 @@ claims REAL without evidence (`docs/ANALYSIS.md`).
 
 **The 48 h soak requirement is not met.** The spec asks for at least 48
 continuous hours in the week before demos. The deadline had already passed
-when the soak started, so a 48 h run was not possible. Awwad's soak (SIMULATED backend, speed 1, `main` at `929ba16`)
-started on 2026-12-14 at 22:42 and stops by itself at about 13:42 on
-2026-12-15, so it covers about 15 h. That is less than a third of the
-required length, and there is no time to repeat it. It is still running
-as of this version, so it has no results yet. A short smoke run from the
-same commit is in `eval/smoke-929ba16/`; it is not the soak. The simulator itself allows a 48 h wall-clock run only up to
+when the soak started, so a 48 h run was not possible. There was one
+soak: Awwad's, on the SIMULATED backend at speed 1, `main` at `929ba16`,
+planned for 15 h. It ran from 2026-12-14 22:42 to 2026-12-15 05:22 local
+time: 6.7 h, about 14 % of 48 h. A reboot of the host ended it
+(`soak/run-2026-12-14/host_reboot.txt`). The supervisor logged an orderly
+SIGTERM shutdown: every child exited with code 0 and the store closed
+normally. There is no time to repeat it.
+
+The soak checker reports **FAIL, 6 of 8 checks**
+(`soak/run-2026-12-14/soak_report.md`, SIMULATED):
+
+- **Passed:** startup, labeling (0 of 1057 log lines without
+  `[SIMULATED]`), heartbeats (399, every 60 s), RSS (no growth flagged),
+  event counts, and store (52 722 DATA records, `rec_no` contiguous, 0 bad
+  bytes).
+- **Injections: FAIL.** `unplug_soil` and `kill_climate` passed; each
+  recovered 2.0 s after the fault window ended or after the kill. The
+  `heat` fault was detected (`HEAT_STRESS` WATCH → ALERT), but its planned
+  end, and so its recovery, fell after the reboot. `kill_hub` and the
+  scheduled stop never ran.
+- **Shutdown: FAIL.** "Not orderly" is the checker's rule: it expects the
+  scheduled stop step in `injections.log`. The supervisor's own log shows
+  an orderly SIGTERM shutdown, caused by the reboot.
+
+A short smoke run from the same commit is in `eval/smoke-929ba16/`; it is
+not the soak. The simulator itself allows a 48 h wall-clock run only up to
 `speed` 200 (400 simulated days; CONTRACT §3), and the B5 tests cover
 speeds 1–200.
 
@@ -331,16 +355,31 @@ reproduce: `sh scripts/eval/b5_docker.sh`. Headline at speed 60:
 - `SENSOR_SUSPECT`: precision 1.0 at ALERT. Recall is 0.45 at ALERT and
   0.80 at WATCH or worse. The baseline only finds unplugs (recall 0.13).
 
-**Planned, not yet measured** (they need the ~15 h soak, which is still running; the hub fix is merged):
+**Measured in the soak** (SIMULATED, speed 1, 6.7 h, ended by a host
+reboot; §8). Source: `soak/run-2026-12-14/soak_report.md`.
 
-| Measurement | Method | Source of the data |
+| Measurement | Result | Source of the data |
 |---|---|---|
-| Sample-to-storage latency distribution, idle and under CPU load | `t_commit_ns − t_sample_ns` per stored record, excluding RECOVERY commits | Store records (CONTRACT §5) |
-| RSS and CPU per process over the soak | Supervisor heartbeat lines (`rss_kb`, `cpu_ticks` per child) and each process's stats line | `logs/` |
-| Cumulative event counts over the soak | Hub, sensor and analysis counters | `status`, stats lines |
-| Mechanism E: kill any child at any time | kill -9 each child during a run; time to detection and restart | `supervisor.log`, `hub.log` |
-| Mechanism D: crash recovery | kill -9 of the hub mid-batch; check record contiguity and the recovery log | `data/`, `hub.log` |
-| Fault injection, one per row of §7 | Inject, then quote the log lines | `logs/` |
+| RSS per process | 6 process segments, none flagged. Hub flat at 2372 kB; sensor workers 2404–2520 kB; supervisor 1992–1996 kB | Supervisor heartbeat lines (`rss_kb`), `rss.png` |
+| Liveness | 399 heartbeats, every 60 s; all 4 children alive in each | `logs/supervisor.log`, `heartbeats.csv` |
+| Cumulative event counts | deaths 1, restarts 1, hung 0. Hub: 0 seq gaps, 0 records lost, 0 decode errors | Last heartbeat, shutdown stats lines |
+| Mechanism E: sensor kill -9 (`kill_climate`) | Reaped at once, respawned after the 1 s backoff; the new worker's records reached the hub 2.0 s after the kill | `supervisor.log`, `hub.log` |
+| Fault injection: `unplug_soil` | Detected at the start of the fault window (SOIL FAULT, `SENSOR_SUSPECT` ALERT); hub health OK 2.0 s after the window ended | `sensor-soil.log`, `hub.log` |
+| Fault injection: `heat` | `HEAT_STRESS` WATCH → ALERT. Recovery not seen: the planned end fell after the reboot | `hub.log` |
+| Store | 52 722 DATA, 14 501 COMMIT, `rec_no` contiguous, 0 RECOVERY commits, 0 bad bytes, 5 641 352 bytes | `data/`, read back by the checker |
+
+**Not measured in the soak.** The hub kill and the scheduled stop never
+ran, and the checker does not compute latency or CPU. Where each one is
+covered instead:
+
+| Measurement | Covered by (not the soak) |
+|---|---|
+| Mechanism D: crash recovery (kill -9 of the writer mid-batch; record contiguity and the recovery log) | `tests/test_store_crash.c` (kill -9 of a writing child, 20 times); `eval/a6` Exp 3 (100 kill -9 trials on one store dir) |
+| Mechanism E: hub crash and restart | `tests/test_hub.c` (kill -9 of the hub with real workers); `eval/a6` Exp 2 (30 hub kill -9 trials) |
+| Full soak schedule, `kill_hub` and stop included | `make soakcheck` miniature: **accelerated** (SIMULATED, speed 120, 10 simulated h in about 5 min), 8/8 PASS on the committed tree (`process/awwad/PROMPTLOG.md`). It is not a substitute for a long run |
+| Sample-to-storage latency | `eval/a6` Exp 1 (`t_commit_ns − t_sample_ns` per record) |
+| CPU per process | Recorded in every heartbeat (`cpu_ticks`), not analyzed |
+| 48 h behavior | Not measured anywhere |
 
 We do not commit to numeric targets that are not already in the code. The
 bounds the code enforces are: hung detection at 5 s without a heartbeat,
@@ -380,10 +419,11 @@ commit.
 
 ## 12. Open items (as of 2026-12-15)
 
-- **Fixed (merged, `0fcab13`): the hub did not build at HEAD.** `src/hub/hub.c:682` calls
-  `analysis_init()` with no argument, but B3 changed the API to
-  `analysis_init(const struct gh_analysis_cfg *)`. `make` stops there, so
-  `make test`, `make asan` and `make memcheck` cannot run either. This is
+- **Fixed (merged, `0fcab13`): the hub did not build at HEAD.** `src/hub/hub.c`
+  called `analysis_init()` with no argument, but B3 changed the API to
+  `analysis_init(const struct gh_analysis_cfg *)`. `make` stopped there, so
+  `make test`, `make asan` and `make memcheck` could not run either. The
+  hub now calls `analysis_init(&acfg)`. This is
   Awwad's change (CONTRACT §2). B5 worked around it by compiling only
   `gh_simgen` and `gh_analyze` (`scripts/eval/b5_build.sh`).
 - **A dead sensor process is not reported to the analysis.** CONTRACT §2
@@ -407,11 +447,11 @@ commit.
   entry (Awwad) (CONTRACT §2–3).
 - **Built since the first version:** the CLI (`build/greenhousectl`) and the
   soak tooling (`scripts/soak`, `make soakcheck` miniature).
-- **Soak: about 15 h, not 48 h.** Awwad's soak (SIMULATED backend, speed 1,
-  `main` at `929ba16`) started on 2026-12-14 at 22:42 and stops by itself at
-  about 13:42 on 2026-12-15. The spec's 48 h requirement is not met (§8).
-- **Not done yet:** checking that soak once it stops (`check_soak.py`), and
-  the evaluation sections other than B5 and the smoke run.
+- **Soak: 6.7 h, not 48 h.** One SIMULATED speed-1 soak (`main` at
+  `929ba16`), planned for 15 h, ran 2026-12-14 22:42 → 2026-12-15 05:22
+  local, about 14 % of 48 h, and was ended by a host reboot. Checker: FAIL,
+  6 of 8 (`soak/run-2026-12-14/soak_report.md`; details in §8). The spec's
+  48 h requirement is not met.
 
 ## Changelog
 
@@ -428,3 +468,12 @@ commit.
   (`eval/smoke-929ba16/`) is recorded. The speed-1 soak is recorded as
   about 15 h (2026-12-14 22:42 to about 13:42 the next day), not 48 h, and
   §8 states that the spec's 48 h requirement is not met.
+- **2026-12-16 (M5), Awwad's review.** The soak result replaces the plan:
+  it ran 6.7 h of the planned 15 h (22:42 → 05:22 local) and was ended by
+  a host reboot, checker FAIL 6 of 8 (§8, §12, `soak/run-2026-12-14/`).
+  §9 is split into what the soak measured and what it did not, with
+  pointers to the tests, `eval/a6` and the accelerated `make soakcheck`
+  miniature. §5 uses the soak's measured store size (≈ 41 MB per 48 h) and
+  notes that the 1 s limit sets the batch size. §7 adds the once-a-minute
+  `store still DEGRADED` WARN. The stale `hub.c:682` reference is gone.
+  Every "Awwad to review" marker is now "Reviewed by Awwad (2026-12-16)".

@@ -16,7 +16,7 @@ the system must not care which backend produced a reading, except to label it.
 - `make test`       build, then run all unit tests
 - `make asan`       rebuild tests with -fsanitize=address,undefined into `build/asan/` and run them
 - `make memcheck`   run every test binary under valgrind --leak-check=full --error-exitcode=1
-- `make soakcheck`  check a soak-run directory (placeholder: prints TODO for now)
+- `make soakcheck`  run an accelerated miniature SIMULATED soak (speed 120, about 5 min) and check it with `scripts/soak/check_soak.py`
 - `make clean`      remove `build/`
 
 Before every commit: `make clean && make && make test && make asan && make memcheck`
