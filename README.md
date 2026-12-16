@@ -21,6 +21,120 @@ all of the hardware. The system now runs on plain Linux with a **simulated**
 sensor backend behind a hardware abstraction layer; all synthesized data is
 labeled SIMULATED in logs, storage, status output, and reports.
 
+## Quick start (clean Linux machine)
+
+**Everything this runs is SIMULATED.** There is no hardware: the sensor
+workers synthesize their readings, and every log line, stored record,
+status file and CLI output says `SIMULATED`. Nothing needs the network at
+run time.
+
+Every command below was run on the CS lab host `ant` (AlmaLinux 9, kernel
+5.14, 28 cores) on 2026-12-16, in a fresh clone of commit `cd1db65`; the
+times are from that run. The clone was made from a local copy of the
+repository, not from GitHub.
+
+**1. Prerequisites**
+
+| Tool | Needed for | Tested with |
+|---|---|---|
+| gcc with C17 (`-std=c17`) | `make` | gcc 11.5.0 |
+| GNU make | everything | make 4.3 |
+| git | cloning; `run_soak.sh` refuses a tree that is not a clean checkout | – |
+| python3 3.9+ (standard library only) | `make soakcheck`, `scripts/soak/`, `scripts/eval/` | Python 3.9.25 |
+| valgrind (optional) | `make memcheck` | valgrind 3.26.0 |
+| clang, or gcc with libasan/libubsan (optional) | `make asan` (the Makefile uses gcc if its sanitizer runtime links, else clang) | clang 21.1.8 |
+| matplotlib (optional) | the `rss.png` / `records.png` plots of a soak report; the checks run without it | matplotlib 3.9.4 |
+
+**2. Clone and build**
+
+```
+git clone https://github.com/abdullah9519/cs370-smart-greenhouse.git
+cd cs370-smart-greenhouse
+make            # about 15 s; everything goes to build/
+make test       # about 5 min (273 s); ends with "== all 26 test binaries passed"
+make asan       # optional: the tests again under ASan/UBSan, in build/asan/
+make memcheck   # optional: every test binary under valgrind
+```
+
+**3. Run the system** (terminal 1). The supervisor creates the run dir but
+not its parent, so make the parent first. `--speed 60` runs simulated time
+60× faster than the wall clock; `--hours 1` is the planned wall-clock
+length.
+
+```
+mkdir -p /tmp/$USER-gh
+GH_RUN_DIR=/tmp/$USER-gh/run build/bin/gh_supervisor --new-run --speed 60 --hours 1
+```
+
+The supervisor starts the hub and the three sensor workers (SOIL, CLIMATE,
+LIGHT) and prints its log lines to the terminal. `--new-run` refuses a run
+dir that already holds a run (exit 2); to start again, use a new
+`GH_RUN_DIR` or delete the old one.
+
+**4. Look at it and inject a fault** (terminal 2, same directory):
+
+```
+export GH_RUN_DIR=/tmp/$USER-gh/run
+build/bin/gh_greenhousectl status                  # hub, sensors, store, the three diagnoses
+build/bin/gh_greenhousectl inject unplug SOIL 60   # SIMULATED unplug for 60 wall-clock s, starts in ~11 s
+build/bin/gh_greenhousectl alerts                  # diagnosis changes: SENSOR_SUSPECT OK -> ALERT
+build/bin/gh_greenhousectl heartbeat               # supervisor heartbeat (the first comes after 60 s)
+build/bin/gh_greenhousectl history SOIL 10         # stored SOIL readings, last 10 min
+```
+
+`build/greenhousectl` is the same binary. What we saw: `alerts` logged
+`SENSOR_SUSPECT OK -> ALERT` about 12 s after the inject, when the window
+began, and `status` showed SOIL `FAULT`. When the 60 s window ended,
+`alerts` logged `ALERT -> RECOVERING`, SOIL was back to `OK`, and
+`SENSOR_SUSPECT` counted good samples (7/10 when we checked). The verbs, exit
+codes and the "system not running" rules are in "Operator CLI" below.
+
+**5. Stop it.** Press Ctrl-C in terminal 1 (or `kill -INT` / `kill -TERM`
+the supervisor's pid). The children run in their own process groups, so
+Ctrl-C reaches only the supervisor, which stops each child and logs
+`orderly shutdown (SIGINT)` with every child at `last_exit=code=0` (we
+tested it with `kill -INT` to the supervisor). After that, `status` exits 3
+(not running) and `history` still reads the stopped run's store. Delete the
+run with `rm -rf /tmp/$USER-gh`.
+
+**6. Soak test.**
+
+```
+make soakcheck     # miniature: SIMULATED, speed 120, 10 simulated h in about 5 min (314 s)
+```
+
+It needs a clean, committed tree (as after a fresh clone and `make`). It
+runs the full fault schedule (SOIL unplug, CLIMATE kill -9, heat, hub
+kill -9, stop) in a temp dir under `/tmp`, then the checker, and should end
+with 8 PASS lines and `check_soak: PASS`. It prints the path of its
+`soak_report.md`. This is an accelerated run, not a soak.
+
+A real run, at speed 1, in the background:
+
+```
+scripts/soak/run_soak.sh /tmp/$USER-gh-soak-$(date +%F)/run 15     # 15 h wall-clock
+python3 scripts/soak/check_soak.py /tmp/$USER-gh-soak-$(date +%F)/run   # after it ends
+```
+
+`run_soak.sh` prints the supervisor and `inject.py` pids and returns at
+once; the run survives logout but not a reboot. It ends itself after the
+given hours. To stop it early, `kill -TERM` the `inject_pid` and then the
+`supervisor_pid` recorded in the run dir's `soak_meta.txt`; the checker
+then fails the injections that never ran. Use a local disk (`/tmp`), not
+an NFS home directory.
+
+**7. Where the evidence is.** Results and their limits are in
+`EVALUATION.md`.
+
+| Path | What |
+|---|---|
+| `<run dir>/logs/` | `supervisor.log`, `hub.log`, `sensor-*.log` of a run; `<run dir>/data/` is the store |
+| `soak/run-2026-12-14/` | the speed-1 soak (6.7 h, ended by a host reboot): logs, store, `heartbeats.csv`, `soak_report.md`, plots |
+| `soak/soakcheck-929ba16/run/` | a `make soakcheck` miniature (8/8 PASS) |
+| `eval/a6/` | store latency, supervisor recovery and crash consistency (`README.md`, CSVs, plots) |
+| `eval/b5/` | detection accuracy against ground truth (`SUMMARY.md`) |
+| `docs/CONTRACT.md`, `docs/ANALYSIS.md`, `DESIGN.md` | interfaces, analysis rules, design and failure modes |
+
 ## SIMULATED datasets (gh_simgen)
 
 `build/bin/gh_simgen` writes an offline dataset from the simulator. Every
@@ -149,9 +263,10 @@ dir, status file or log missing; status or heartbeat stale; hub pid gone;
 - B3: the analysis pipeline that replaces the stub (three diagnoses), and
   the `gh_analyze` replay tool.
 - M3 (Awwad): the hub (`gh_hub`) and the supervisor (`gh_supervisor`),
-  Mechanism E. Until the hub passes `struct gh_analysis_cfg` to
-  `analysis_init` (Awwad's fix in progress), the hub does not compile
-  against the B3 analysis API.
+  Mechanism E. The hub calls the B3 analysis through `struct
+  gh_analysis_cfg` and the whole tree builds (see Quick start).
+- M5 (Awwad): one speed-1 SIMULATED soak of 6.7 h (ended by a host reboot)
+  and the `make soakcheck` miniature, results in `EVALUATION.md`.
 - B4: the operator CLI `greenhousectl` (status, history, alerts, inject,
   heartbeat).
 - B5: the detection-accuracy evaluation (`EVALUATION.md`).
