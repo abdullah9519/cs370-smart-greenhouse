@@ -679,6 +679,41 @@ characters become spaces).
       state/records/stale, and the store state and counters.
   - The final `orderly shutdown` line.
 
+### CLI (greenhousectl)
+*Proposed (B4) by Abdullah, pending Awwad.* Code: `include/cli.h`,
+`src/cli/`, binary `build/greenhousectl`; usage in `README.md`.
+
+The CLI is a reader of formats that other components own. This entry lists
+exactly what it depends on, so a change to any of them is known to be a
+contract change:
+- **status** (hub): `backend` and `timestamp_ns` (required: without them
+  the file is malformed, exit 1), `pid`, `uptime_s`, `hub_version`,
+  `speed`, `sim_conf`, `sensor.<S>.state/last_status/age_ms/backend` and
+  the owned value keys, `store.state/records_appended/records_committed/
+  records_dropped_store_down`, and `analysis.backend/degraded` and
+  `analysis.<DIAG>.state/confidence/degraded/reason`. The file is stale
+  when `timestamp_ns` is more than 5 s old (the hub rewrites it every
+  second), or when `kill(pid, 0)` says the pid does not exist.
+- **logs/hub.log** (analysis, Abdullah): diagnosis changes logged by
+  `src/analysis/diagnose.c`:
+  `<ts> <LEVEL> hub[<pid>] [<LABEL>] analysis: diag <DIAG> <FROM> -> <TO> conf=<x.xx>[ degraded]: <reason> (<LABEL> data)`.
+- **logs/supervisor.log** (supervisor): the two `heartbeat:` lines (the
+  `heartbeat: uptime_s=… | <child> pid=… | …` totals line, and
+  `heartbeat: hub_status …`, logged right after it), `startup: gh_supervisor`
+  and `orderly shutdown`. The heartbeat is stale after
+  `2 × GH_SUP_HEARTBEAT_SEC + 5` s.
+- Log line timestamps are `YYYY-MM-DDTHH:MM:SS.mmmZ` (§4).
+- **data/**: through `gh_store_scan` only (§5).
+- **events.txt**: through `evfile_append_checked` only. Fault start = now +
+  (1 s + 2 sample periods of the sensor) × `speed`, in simulated seconds,
+  rounded up to a whole second. This is the retroactive-event rule above.
+  It writes nothing when the admission check refuses the event.
+- **sim.conf**: `simconf_load`. If `boot_id` is present it must match this
+  boot, or inject refuses (exit 3).
+
+The CLI never writes to the run directory except through
+`evfile_append_checked`, and it never creates a file there.
+
 ## 4. Logging (`include/log.h`) — owner: Awwad
 
 Line format: `YYYY-MM-DDTHH:MM:SS.mmmZ LEVEL component[pid] [LABEL] message`.

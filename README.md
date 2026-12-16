@@ -74,6 +74,71 @@ build/bin/gh_analyze --dataset /tmp/rec --every-s 600 --verbose     # to stdout,
 The three diagnoses (SOIL_DRYING, HEAT_STRESS, SENSOR_SUSPECT), their rules
 and thresholds are explained in `docs/ANALYSIS.md`.
 
+## Operator CLI (greenhousectl)
+
+`build/greenhousectl` shows the state of a run and injects SIMULATED
+faults. It works on the run directory `$GH_RUN_DIR` (default `./run`). It
+only **reads** that directory. The one exception is `inject`, which appends
+one line to `events.txt`. It writes no log file; its messages go to stderr.
+
+Every output starts with a `DATA:` line that names where the data came
+from, for example
+`DATA: SIMULATED (synthesized by the simulator, not real measurements)`.
+`REPLAY` and `REAL` are named the same way. Rows also carry their own label.
+
+```
+build/greenhousectl status
+build/greenhousectl history SOIL 60
+build/greenhousectl alerts            # last 24 h
+build/greenhousectl alerts 2
+build/greenhousectl inject unplug SOIL 60
+build/greenhousectl inject spike CLIMATE 30 --mag 8 --prob 0.1
+build/greenhousectl heartbeat
+```
+
+| Verb | What it shows | Reads |
+|---|---|---|
+| `status` | the hub (pid, uptime, age of the status file), each sensor's health, last status, age, backend and latest value, the store state, and the three diagnoses (state, confidence, degraded, reason) | `status` |
+| `history <SENSOR> <minutes>` | every stored reading of one sensor in the last 1..525600 minutes (time, seq, status, value, backend), then the count, the FAULT count and min/mean/max per field. NaN values (FAULT records) are left out of the statistics. CLIMATE has two fields (`temp_c`, `rh_pct`). | `data/` (store read API) |
+| `alerts [hours]` | every diagnosis state change in the last 1..8760 hours (default 24): time, diagnosis, from → to, confidence, degraded, reason, label; then the count and how many went into ALERT | `logs/hub.log` |
+| `inject <unplug\|stuck\|spike> <SENSOR> <secs> [--mag X] [--prob P]` | adds one SIMULATED sensor fault that lasts `secs` **wall-clock** seconds (1..86400), and prints the line it wrote and the window | `status`, `sim.conf`; appends to `events.txt` |
+| `heartbeat` | the supervisor's newest heartbeat: its time and age, the supervisor totals, one row per child (pid, alive, state, restarts, deaths, hung kills, last exit, `rss_kb`, `cpu_ticks`), and the hub status the supervisor read | `logs/supervisor.log` |
+
+`SENSOR` is `SOIL`, `CLIMATE` or `LIGHT`, in exact upper case.
+
+**inject.**
+- The fault-control file is `events.txt` (`docs/CONTRACT.md` §3). The CLI
+  writes it only through `evfile_append_checked`. That function takes the
+  file's lock, checks the event exactly as every worker will, appends one
+  line, and fsyncs.
+- An event the workers would reject is refused, and **nothing** is written.
+  Two examples: a fault that overlaps another fault on the same sensor, and
+  a full event table (16 events). The exit code is 1.
+- Times in `events.txt` are simulated seconds. The CLI converts them from
+  `sim.conf`'s epoch and `speed`. The fault starts 1 s plus two sample
+  periods of that sensor after now, so every worker has read the line
+  before it begins. It lasts `secs × speed` simulated seconds.
+- `spike` adds `--mag` to the sensor's reading with probability `--prob`
+  per sample. Defaults: SOIL +40 %, CLIMATE +15 °C (temperature), LIGHT
+  +50000 lux, prob 0.2. `unplug` and `stuck` take no options.
+- It needs a running system, meaning a fresh status file. A `sim.conf` with
+  a `boot_id` must be from this boot.
+
+**When the system is not running.** `status` and `inject` need a status
+file that the hub wrote within the last 5 s, and a hub pid that still
+exists. `heartbeat` needs a heartbeat no older than
+`2 × GH_SUP_HEARTBEAT_SEC + 5` s (default 60 s), and no `orderly shutdown`
+after it. It still prints the last summary. `history` and `alerts` also
+work after a run has stopped.
+
+**Exit codes.** 0 ok · 1 error (unreadable or malformed file, inject
+refused) · 2 bad arguments (usage is printed) · 3 system not running (run
+dir, status file or log missing; status or heartbeat stale; hub pid gone;
+`sim.conf` from another boot).
+
+**Building it.** `make` builds `build/greenhousectl`; `make test`,
+`make asan` and `make memcheck` run `tests/test_cli.c` with the other tests.
+
 ## Current Status
 
 - M0–M2: repository, team rules (`CLAUDE.md`), problem memo, and the
@@ -87,4 +152,7 @@ and thresholds are explained in `docs/ANALYSIS.md`.
   Mechanism E. Until the hub passes `struct gh_analysis_cfg` to
   `analysis_init` (Awwad's fix in progress), the hub does not compile
   against the B3 analysis API.
-- Not yet built: the CLI, the 48-hour soak, and the formal evaluation (B5).
+- B4: the operator CLI `greenhousectl` (status, history, alerts, inject,
+  heartbeat).
+- B5: the detection-accuracy evaluation (`EVALUATION.md`).
+- Not yet run: the 48-hour soak.

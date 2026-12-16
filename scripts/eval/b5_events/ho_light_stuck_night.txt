@@ -1,0 +1,3 @@
+# gh-events v1
+# B5 held-out fault (SIMULATED): light sensor frozen 22:00 day 1 - 06:00 day 2
+stuck LIGHT 79200 108000 0 0

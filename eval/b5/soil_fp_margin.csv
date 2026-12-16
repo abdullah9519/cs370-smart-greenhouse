@@ -1,0 +1,11 @@
+# SIMULATED B5 post-hoc diagnostic (not a metric): SOIL_DRYING false positives by the TRUE soil at the alert's onset (gray zone ends at 35 %)
+speed,method,level,fp,true_onset_le_35_5,true_onset_35_5_to_36,true_onset_gt_36
+10,system,ALERT,10,0,0,10
+10,system,WATCH+,158,0,1,157
+10,baseline,ALERT,996,0,2,994
+60,system,ALERT,24,14,0,10
+60,system,WATCH+,188,0,0,188
+60,baseline,ALERT,182,0,0,182
+200,system,ALERT,12,1,0,11
+200,system,WATCH+,155,1,0,154
+200,baseline,ALERT,55,0,0,55

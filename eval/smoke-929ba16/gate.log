@@ -1,0 +1,37 @@
+gcc (GCC) 14.4.0
+valgrind-3.24.0
+=== make clean
+rm -rf build
+=== make clean rc=0
+=== make all
+gcc -Iinclude -D_DEFAULT_SOURCE -DGH_STORE_TEST_HOOKS -std=c17 -Wall -Wextra -Werror -O2 -g -MMD -MP -c tests/test_supervisor_unit.c -o build/testobj/tests/test_supervisor_unit.o
+gcc -std=c17 -Wall -Wextra -Werror -O2 -g build/testobj/tests/test_supervisor_unit.o build/test/libgh.a -lm -o build/tests/test_supervisor_unit
+gcc -Iinclude -D_DEFAULT_SOURCE -DGH_STORE_TEST_HOOKS -std=c17 -Wall -Wextra -Werror -O2 -g -MMD -MP -c tests/test_uplink.c -o build/testobj/tests/test_uplink.o
+gcc -std=c17 -Wall -Wextra -Werror -O2 -g build/testobj/tests/test_uplink.o build/test/libgh.a -lm -o build/tests/test_uplink
+gcc -Iinclude -D_DEFAULT_SOURCE -DGH_STORE_TEST_HOOKS -std=c17 -Wall -Wextra -Werror -O2 -g -MMD -MP -c tests/test_vpd.c -o build/testobj/tests/test_vpd.o
+gcc -std=c17 -Wall -Wextra -Werror -O2 -g build/testobj/tests/test_vpd.o build/test/libgh.a -lm -o build/tests/test_vpd
+=== make all rc=0
+=== make test
+  ok   test_vpd_rh_clamped
+  ok   test_invalid_inputs_give_nan
+  ok   test_dewpoint_known_values
+  ok   test_dewpoint_invalid
+  7/7 tests passed, 113/113 checks passed
+== all 25 test binaries passed
+=== make test rc=0
+=== make asan
+  ok   test_vpd_rh_clamped
+  ok   test_invalid_inputs_give_nan
+  ok   test_dewpoint_known_values
+  ok   test_dewpoint_invalid
+  7/7 tests passed, 113/113 checks passed
+== all 25 asan test binaries passed
+=== make asan rc=0
+=== make memcheck
+  ok   test_vpd_rh_clamped
+  ok   test_invalid_inputs_give_nan
+  ok   test_dewpoint_known_values
+  ok   test_dewpoint_invalid
+  7/7 tests passed, 113/113 checks passed
+== all 25 test binaries clean under valgrind
+=== make memcheck rc=0
