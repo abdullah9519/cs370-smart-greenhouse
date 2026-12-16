@@ -1,0 +1,299 @@
+2026-12-16T09:37:20.269Z INFO  hub[144092] [SIMULATED] startup: gh_hub 0.3.0 (M3) pid=144092 run_dir=/tmp/gh-a6-exp2-144065/run1 backend=SIMULATED (from sim.conf) speed=1x period_ms soil=5000 climate=1000 light=1000 stale_after_ms soil=15000 climate=10000 light=10000 (floor 10000) store dir=/tmp/gh-a6-exp2-144065/run1/data seg_max_bytes=1048576 max_segments=64 batch_records=32 batch_ms=1000 heartbeat=supervised
+2026-12-16T09:37:20.271Z INFO  hub[144092] [SIMULATED] store open: /tmp/gh-a6-exp2-144065/run1/data new, created seg 0
+2026-12-16T09:37:20.271Z INFO  hub[144092] [SIMULATED] analysis: init SIMULATED speed 1 periods soil 5000 climate 1000 light 1000 ms (33680 bytes static state)
+2026-12-16T09:37:20.271Z INFO  hub[144092] [SIMULATED] listening on /tmp/gh-a6-exp2-144065/run1/hub.sock; analysis started backend=SIMULATED speed=1 period_ms=5000/1000/1000
+2026-12-16T09:37:23.261Z INFO  hub[144092] [SIMULATED] connection accepted from pid 144095
+2026-12-16T09:37:23.261Z INFO  hub[144092] [SIMULATED] LIGHT: pid 144095 on a new connection, first seq 0 (new worker process)
+2026-12-16T09:37:23.261Z INFO  hub[144092] [SIMULATED] analysis: sensor LIGHT UNKNOWN -> OK: LIGHT ok (SIMULATED data)
+2026-12-16T09:37:23.261Z INFO  hub[144092] [SIMULATED] LIGHT health UNKNOWN -> OK (record seq 0 status OK from pid 144095)
+2026-12-16T09:37:23.261Z INFO  hub[144092] [SIMULATED] connection accepted from pid 144093
+2026-12-16T09:37:23.261Z INFO  hub[144092] [SIMULATED] SOIL: pid 144093 on a new connection, first seq 0 (new worker process)
+2026-12-16T09:37:23.261Z INFO  hub[144092] [SIMULATED] analysis: sensor SOIL UNKNOWN -> OK: SOIL ok (SIMULATED data)
+2026-12-16T09:37:23.261Z INFO  hub[144092] [SIMULATED] SOIL health UNKNOWN -> OK (record seq 0 status OK from pid 144093)
+2026-12-16T09:37:23.261Z INFO  hub[144092] [SIMULATED] connection accepted from pid 144094
+2026-12-16T09:37:23.261Z INFO  hub[144092] [SIMULATED] CLIMATE: pid 144094 on a new connection, first seq 0 (new worker process)
+2026-12-16T09:37:23.261Z INFO  hub[144092] [SIMULATED] analysis: sensor CLIMATE UNKNOWN -> OK: CLIMATE ok (SIMULATED data)
+2026-12-16T09:37:23.261Z INFO  hub[144092] [SIMULATED] CLIMATE health UNKNOWN -> OK (record seq 0 status OK from pid 144094)
+2026-12-16T09:37:41.276Z INFO  hub[144291] [SIMULATED] startup: gh_hub 0.3.0 (M3) pid=144291 run_dir=/tmp/gh-a6-exp2-144065/run1 backend=SIMULATED (from sim.conf) speed=1x period_ms soil=5000 climate=1000 light=1000 stale_after_ms soil=15000 climate=10000 light=10000 (floor 10000) store dir=/tmp/gh-a6-exp2-144065/run1/data seg_max_bytes=1048576 max_segments=64 batch_records=32 batch_ms=1000 heartbeat=supervised
+2026-12-16T09:37:41.276Z INFO  hub[144291] [SIMULATED] stale socket removed: /tmp/gh-a6-exp2-144065/run1/hub.sock (connect failed: nobody listening)
+2026-12-16T09:37:41.277Z INFO  hub[144291] [SIMULATED] store open: seg-0000000000.log clean (4240 bytes), next rec_no=40
+2026-12-16T09:37:41.278Z INFO  hub[144291] [SIMULATED] store recovery: rec_no 36..39 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:41.278Z INFO  hub[144291] [SIMULATED] analysis: init SIMULATED speed 1 periods soil 5000 climate 1000 light 1000 ms (33680 bytes static state)
+2026-12-16T09:37:41.278Z INFO  hub[144291] [SIMULATED] listening on /tmp/gh-a6-exp2-144065/run1/hub.sock; analysis started backend=SIMULATED speed=1 period_ms=5000/1000/1000
+2026-12-16T09:37:41.361Z INFO  hub[144291] [SIMULATED] connection accepted from pid 144094
+2026-12-16T09:37:41.361Z INFO  hub[144291] [SIMULATED] connection accepted from pid 144095
+2026-12-16T09:37:41.361Z INFO  hub[144291] [SIMULATED] CLIMATE: pid 144094 on a new connection, first seq 18 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:37:41.361Z INFO  hub[144291] [SIMULATED] analysis: sensor CLIMATE UNKNOWN -> OK: CLIMATE ok (SIMULATED data)
+2026-12-16T09:37:41.361Z INFO  hub[144291] [SIMULATED] CLIMATE health UNKNOWN -> OK (record seq 18 status OK from pid 144094)
+2026-12-16T09:37:41.362Z INFO  hub[144291] [SIMULATED] LIGHT: pid 144095 on a new connection, first seq 18 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:37:41.362Z INFO  hub[144291] [SIMULATED] analysis: sensor LIGHT UNKNOWN -> OK: LIGHT ok (SIMULATED data)
+2026-12-16T09:37:41.362Z INFO  hub[144291] [SIMULATED] LIGHT health UNKNOWN -> OK (record seq 18 status OK from pid 144095)
+2026-12-16T09:37:43.266Z INFO  hub[144291] [SIMULATED] connection accepted from pid 144093
+2026-12-16T09:37:43.266Z INFO  hub[144291] [SIMULATED] SOIL: pid 144093 on a new connection, first seq 4 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:37:43.266Z INFO  hub[144291] [SIMULATED] analysis: sensor SOIL UNKNOWN -> OK: SOIL ok (SIMULATED data)
+2026-12-16T09:37:43.266Z INFO  hub[144291] [SIMULATED] SOIL health UNKNOWN -> OK (record seq 4 status OK from pid 144093)
+2026-12-16T09:38:11.273Z INFO  hub[144291] [SIMULATED] connection from pid 144094 (CLIMATE) closed: EOF; records=31 seq_gaps=0 lost=0 regress=0 decode_errors=0
+2026-12-16T09:38:11.273Z INFO  hub[144291] [SIMULATED] CLIMATE: last connection ended (EOF): analysis marks the sensor process down until its next record
+2026-12-16T09:38:11.273Z WARN  hub[144291] [SIMULATED] analysis: sensor CLIMATE OK -> DOWN: CLIMATE process down (SIMULATED data)
+2026-12-16T09:38:11.279Z WARN  hub[144291] [SIMULATED] analysis: diag SENSOR_SUSPECT OK -> ALERT conf=1.00: CLIMATE process down (SIMULATED data)
+2026-12-16T09:38:12.278Z INFO  hub[144291] [SIMULATED] connection accepted from pid 144413
+2026-12-16T09:38:13.261Z INFO  hub[144291] [SIMULATED] CLIMATE: pid 144413 on a new connection, first seq 0 (new worker process)
+2026-12-16T09:38:13.261Z INFO  hub[144291] [SIMULATED] analysis: sensor CLIMATE seq 48 -> 0: new worker process (SIMULATED data)
+2026-12-16T09:38:13.261Z INFO  hub[144291] [SIMULATED] analysis: sensor CLIMATE DOWN -> RECOVERING: CLIMATE recovering (1/10 good samples) (SIMULATED data)
+2026-12-16T09:38:13.278Z INFO  hub[144291] [SIMULATED] analysis: diag SENSOR_SUSPECT ALERT -> RECOVERING conf=0.70: CLIMATE recovering (1/10 good samples) (SIMULATED data)
+2026-12-16T09:38:44.278Z INFO  hub[144439] [SIMULATED] startup: gh_hub 0.3.0 (M3) pid=144439 run_dir=/tmp/gh-a6-exp2-144065/run1 backend=SIMULATED (from sim.conf) speed=1x period_ms soil=5000 climate=1000 light=1000 stale_after_ms soil=15000 climate=10000 light=10000 (floor 10000) store dir=/tmp/gh-a6-exp2-144065/run1/data seg_max_bytes=1048576 max_segments=64 batch_records=32 batch_ms=1000 heartbeat=supervised
+2026-12-16T09:38:44.278Z INFO  hub[144439] [SIMULATED] stale socket removed: /tmp/gh-a6-exp2-144065/run1/hub.sock (connect failed: nobody listening)
+2026-12-16T09:38:44.279Z INFO  hub[144439] [SIMULATED] store open: seg-0000000000.log clean (18544 bytes), next rec_no=174
+2026-12-16T09:38:44.280Z INFO  hub[144439] [SIMULATED] store recovery: rec_no 171..173 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:38:44.280Z INFO  hub[144439] [SIMULATED] analysis: init SIMULATED speed 1 periods soil 5000 climate 1000 light 1000 ms (33680 bytes static state)
+2026-12-16T09:38:44.280Z INFO  hub[144439] [SIMULATED] listening on /tmp/gh-a6-exp2-144065/run1/hub.sock; analysis started backend=SIMULATED speed=1 period_ms=5000/1000/1000
+2026-12-16T09:38:44.361Z INFO  hub[144439] [SIMULATED] connection accepted from pid 144413
+2026-12-16T09:38:44.361Z INFO  hub[144439] [SIMULATED] connection accepted from pid 144095
+2026-12-16T09:38:44.361Z INFO  hub[144439] [SIMULATED] CLIMATE: pid 144413 on a new connection, first seq 31 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:38:44.361Z INFO  hub[144439] [SIMULATED] analysis: sensor CLIMATE UNKNOWN -> OK: CLIMATE ok (SIMULATED data)
+2026-12-16T09:38:44.361Z INFO  hub[144439] [SIMULATED] CLIMATE health UNKNOWN -> OK (record seq 31 status OK from pid 144413)
+2026-12-16T09:38:44.361Z INFO  hub[144439] [SIMULATED] LIGHT: pid 144095 on a new connection, first seq 81 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:38:44.361Z INFO  hub[144439] [SIMULATED] analysis: sensor LIGHT UNKNOWN -> OK: LIGHT ok (SIMULATED data)
+2026-12-16T09:38:44.361Z INFO  hub[144439] [SIMULATED] LIGHT health UNKNOWN -> OK (record seq 81 status OK from pid 144095)
+2026-12-16T09:38:48.261Z INFO  hub[144439] [SIMULATED] connection accepted from pid 144093
+2026-12-16T09:38:48.261Z INFO  hub[144439] [SIMULATED] SOIL: pid 144093 on a new connection, first seq 17 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:38:48.261Z INFO  hub[144439] [SIMULATED] analysis: sensor SOIL UNKNOWN -> OK: SOIL ok (SIMULATED data)
+2026-12-16T09:38:48.261Z INFO  hub[144439] [SIMULATED] SOIL health UNKNOWN -> OK (record seq 17 status OK from pid 144093)
+2026-12-16T09:39:14.273Z INFO  hub[144439] [SIMULATED] connection from pid 144413 (CLIMATE) closed: EOF; records=31 seq_gaps=0 lost=0 regress=0 decode_errors=0
+2026-12-16T09:39:14.273Z INFO  hub[144439] [SIMULATED] CLIMATE: last connection ended (EOF): analysis marks the sensor process down until its next record
+2026-12-16T09:39:14.273Z WARN  hub[144439] [SIMULATED] analysis: sensor CLIMATE OK -> DOWN: CLIMATE process down (SIMULATED data)
+2026-12-16T09:39:14.281Z WARN  hub[144439] [SIMULATED] analysis: diag SENSOR_SUSPECT OK -> ALERT conf=1.00: CLIMATE process down (SIMULATED data)
+2026-12-16T09:39:15.279Z INFO  hub[144439] [SIMULATED] connection accepted from pid 144476
+2026-12-16T09:39:16.261Z INFO  hub[144439] [SIMULATED] CLIMATE: pid 144476 on a new connection, first seq 0 (new worker process)
+2026-12-16T09:39:16.261Z INFO  hub[144439] [SIMULATED] analysis: sensor CLIMATE seq 61 -> 0: new worker process (SIMULATED data)
+2026-12-16T09:39:16.261Z INFO  hub[144439] [SIMULATED] analysis: sensor CLIMATE DOWN -> RECOVERING: CLIMATE recovering (1/10 good samples) (SIMULATED data)
+2026-12-16T09:39:16.281Z INFO  hub[144439] [SIMULATED] analysis: diag SENSOR_SUSPECT ALERT -> RECOVERING conf=0.70: CLIMATE recovering (1/10 good samples) (SIMULATED data)
+2026-12-16T09:39:47.268Z INFO  hub[144504] [SIMULATED] startup: gh_hub 0.3.0 (M3) pid=144504 run_dir=/tmp/gh-a6-exp2-144065/run1 backend=SIMULATED (from sim.conf) speed=1x period_ms soil=5000 climate=1000 light=1000 stale_after_ms soil=15000 climate=10000 light=10000 (floor 10000) store dir=/tmp/gh-a6-exp2-144065/run1/data seg_max_bytes=1048576 max_segments=64 batch_records=32 batch_ms=1000 heartbeat=supervised
+2026-12-16T09:39:47.268Z INFO  hub[144504] [SIMULATED] stale socket removed: /tmp/gh-a6-exp2-144065/run1/hub.sock (connect failed: nobody listening)
+2026-12-16T09:39:47.269Z INFO  hub[144504] [SIMULATED] store open: seg-0000000000.log clean (32792 bytes), next rec_no=307
+2026-12-16T09:39:47.271Z INFO  hub[144504] [SIMULATED] store recovery: rec_no 303..306 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:39:47.271Z INFO  hub[144504] [SIMULATED] analysis: init SIMULATED speed 1 periods soil 5000 climate 1000 light 1000 ms (33680 bytes static state)
+2026-12-16T09:39:47.271Z INFO  hub[144504] [SIMULATED] listening on /tmp/gh-a6-exp2-144065/run1/hub.sock; analysis started backend=SIMULATED speed=1 period_ms=5000/1000/1000
+2026-12-16T09:39:47.361Z INFO  hub[144504] [SIMULATED] connection accepted from pid 144095
+2026-12-16T09:39:47.361Z INFO  hub[144504] [SIMULATED] connection accepted from pid 144476
+2026-12-16T09:39:47.361Z INFO  hub[144504] [SIMULATED] LIGHT: pid 144095 on a new connection, first seq 144 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:39:47.361Z INFO  hub[144504] [SIMULATED] analysis: sensor LIGHT UNKNOWN -> OK: LIGHT ok (SIMULATED data)
+2026-12-16T09:39:47.361Z INFO  hub[144504] [SIMULATED] LIGHT health UNKNOWN -> OK (record seq 144 status OK from pid 144095)
+2026-12-16T09:39:47.361Z INFO  hub[144504] [SIMULATED] CLIMATE: pid 144476 on a new connection, first seq 31 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:39:47.361Z INFO  hub[144504] [SIMULATED] analysis: sensor CLIMATE UNKNOWN -> OK: CLIMATE ok (SIMULATED data)
+2026-12-16T09:39:47.361Z INFO  hub[144504] [SIMULATED] CLIMATE health UNKNOWN -> OK (record seq 31 status OK from pid 144476)
+2026-12-16T09:39:48.261Z INFO  hub[144504] [SIMULATED] connection accepted from pid 144093
+2026-12-16T09:39:48.261Z INFO  hub[144504] [SIMULATED] SOIL: pid 144093 on a new connection, first seq 29 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:39:48.261Z INFO  hub[144504] [SIMULATED] analysis: sensor SOIL UNKNOWN -> OK: SOIL ok (SIMULATED data)
+2026-12-16T09:39:48.261Z INFO  hub[144504] [SIMULATED] SOIL health UNKNOWN -> OK (record seq 29 status OK from pid 144093)
+2026-12-16T09:40:17.265Z INFO  hub[144504] [SIMULATED] connection from pid 144476 (CLIMATE) closed: EOF; records=31 seq_gaps=0 lost=0 regress=0 decode_errors=0
+2026-12-16T09:40:17.265Z INFO  hub[144504] [SIMULATED] CLIMATE: last connection ended (EOF): analysis marks the sensor process down until its next record
+2026-12-16T09:40:17.265Z WARN  hub[144504] [SIMULATED] analysis: sensor CLIMATE OK -> DOWN: CLIMATE process down (SIMULATED data)
+2026-12-16T09:40:17.272Z WARN  hub[144504] [SIMULATED] analysis: diag SENSOR_SUSPECT OK -> ALERT conf=1.00: CLIMATE process down (SIMULATED data)
+2026-12-16T09:40:18.270Z INFO  hub[144504] [SIMULATED] connection accepted from pid 144600
+2026-12-16T09:40:19.261Z INFO  hub[144504] [SIMULATED] CLIMATE: pid 144600 on a new connection, first seq 0 (new worker process)
+2026-12-16T09:40:19.261Z INFO  hub[144504] [SIMULATED] analysis: sensor CLIMATE seq 61 -> 0: new worker process (SIMULATED data)
+2026-12-16T09:40:19.261Z INFO  hub[144504] [SIMULATED] analysis: sensor CLIMATE DOWN -> RECOVERING: CLIMATE recovering (1/10 good samples) (SIMULATED data)
+2026-12-16T09:40:19.274Z INFO  hub[144504] [SIMULATED] analysis: diag SENSOR_SUSPECT ALERT -> RECOVERING conf=0.70: CLIMATE recovering (1/10 good samples) (SIMULATED data)
+2026-12-16T09:40:50.275Z INFO  hub[144681] [SIMULATED] startup: gh_hub 0.3.0 (M3) pid=144681 run_dir=/tmp/gh-a6-exp2-144065/run1 backend=SIMULATED (from sim.conf) speed=1x period_ms soil=5000 climate=1000 light=1000 stale_after_ms soil=15000 climate=10000 light=10000 (floor 10000) store dir=/tmp/gh-a6-exp2-144065/run1/data seg_max_bytes=1048576 max_segments=64 batch_records=32 batch_ms=1000 heartbeat=supervised
+2026-12-16T09:40:50.276Z INFO  hub[144681] [SIMULATED] stale socket removed: /tmp/gh-a6-exp2-144065/run1/hub.sock (connect failed: nobody listening)
+2026-12-16T09:40:50.278Z INFO  hub[144681] [SIMULATED] store open: seg-0000000000.log clean (47424 bytes), next rec_no=444
+2026-12-16T09:40:50.280Z INFO  hub[144681] [SIMULATED] store recovery: rec_no 440..443 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:40:50.280Z INFO  hub[144681] [SIMULATED] analysis: init SIMULATED speed 1 periods soil 5000 climate 1000 light 1000 ms (33680 bytes static state)
+2026-12-16T09:40:50.280Z INFO  hub[144681] [SIMULATED] listening on /tmp/gh-a6-exp2-144065/run1/hub.sock; analysis started backend=SIMULATED speed=1 period_ms=5000/1000/1000
+2026-12-16T09:40:50.361Z INFO  hub[144681] [SIMULATED] connection accepted from pid 144600
+2026-12-16T09:40:50.361Z INFO  hub[144681] [SIMULATED] connection accepted from pid 144095
+2026-12-16T09:40:50.361Z INFO  hub[144681] [SIMULATED] CLIMATE: pid 144600 on a new connection, first seq 31 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:40:50.361Z INFO  hub[144681] [SIMULATED] analysis: sensor CLIMATE UNKNOWN -> OK: CLIMATE ok (SIMULATED data)
+2026-12-16T09:40:50.361Z INFO  hub[144681] [SIMULATED] CLIMATE health UNKNOWN -> OK (record seq 31 status OK from pid 144600)
+2026-12-16T09:40:50.361Z INFO  hub[144681] [SIMULATED] LIGHT: pid 144095 on a new connection, first seq 207 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:40:50.361Z INFO  hub[144681] [SIMULATED] analysis: sensor LIGHT UNKNOWN -> OK: LIGHT ok (SIMULATED data)
+2026-12-16T09:40:50.361Z INFO  hub[144681] [SIMULATED] LIGHT health UNKNOWN -> OK (record seq 207 status OK from pid 144095)
+2026-12-16T09:40:53.261Z INFO  hub[144681] [SIMULATED] connection accepted from pid 144093
+2026-12-16T09:40:53.261Z INFO  hub[144681] [SIMULATED] SOIL: pid 144093 on a new connection, first seq 42 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:40:53.261Z INFO  hub[144681] [SIMULATED] analysis: sensor SOIL UNKNOWN -> OK: SOIL ok (SIMULATED data)
+2026-12-16T09:40:53.261Z INFO  hub[144681] [SIMULATED] SOIL health UNKNOWN -> OK (record seq 42 status OK from pid 144093)
+2026-12-16T09:41:20.273Z INFO  hub[144681] [SIMULATED] connection from pid 144600 (CLIMATE) closed: EOF; records=31 seq_gaps=0 lost=0 regress=0 decode_errors=0
+2026-12-16T09:41:20.273Z INFO  hub[144681] [SIMULATED] CLIMATE: last connection ended (EOF): analysis marks the sensor process down until its next record
+2026-12-16T09:41:20.273Z WARN  hub[144681] [SIMULATED] analysis: sensor CLIMATE OK -> DOWN: CLIMATE process down (SIMULATED data)
+2026-12-16T09:41:20.281Z WARN  hub[144681] [SIMULATED] analysis: diag SENSOR_SUSPECT OK -> ALERT conf=1.00: CLIMATE process down (SIMULATED data)
+2026-12-16T09:41:21.278Z INFO  hub[144681] [SIMULATED] connection accepted from pid 144725
+2026-12-16T09:41:22.261Z INFO  hub[144681] [SIMULATED] CLIMATE: pid 144725 on a new connection, first seq 0 (new worker process)
+2026-12-16T09:41:22.266Z INFO  hub[144681] [SIMULATED] analysis: sensor CLIMATE seq 61 -> 0: new worker process (SIMULATED data)
+2026-12-16T09:41:22.266Z INFO  hub[144681] [SIMULATED] analysis: sensor CLIMATE DOWN -> RECOVERING: CLIMATE recovering (1/10 good samples) (SIMULATED data)
+2026-12-16T09:41:22.280Z INFO  hub[144681] [SIMULATED] analysis: diag SENSOR_SUSPECT ALERT -> RECOVERING conf=0.70: CLIMATE recovering (1/10 good samples) (SIMULATED data)
+2026-12-16T09:41:53.278Z INFO  hub[144744] [SIMULATED] startup: gh_hub 0.3.0 (M3) pid=144744 run_dir=/tmp/gh-a6-exp2-144065/run1 backend=SIMULATED (from sim.conf) speed=1x period_ms soil=5000 climate=1000 light=1000 stale_after_ms soil=15000 climate=10000 light=10000 (floor 10000) store dir=/tmp/gh-a6-exp2-144065/run1/data seg_max_bytes=1048576 max_segments=64 batch_records=32 batch_ms=1000 heartbeat=supervised
+2026-12-16T09:41:53.278Z INFO  hub[144744] [SIMULATED] stale socket removed: /tmp/gh-a6-exp2-144065/run1/hub.sock (connect failed: nobody listening)
+2026-12-16T09:41:53.281Z INFO  hub[144744] [SIMULATED] store open: seg-0000000000.log clean (61824 bytes), next rec_no=579
+2026-12-16T09:41:53.286Z INFO  hub[144744] [SIMULATED] store recovery: rec_no 576..578 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:41:53.286Z INFO  hub[144744] [SIMULATED] analysis: init SIMULATED speed 1 periods soil 5000 climate 1000 light 1000 ms (33680 bytes static state)
+2026-12-16T09:41:53.286Z INFO  hub[144744] [SIMULATED] listening on /tmp/gh-a6-exp2-144065/run1/hub.sock; analysis started backend=SIMULATED speed=1 period_ms=5000/1000/1000
+2026-12-16T09:41:53.361Z INFO  hub[144744] [SIMULATED] connection accepted from pid 144095
+2026-12-16T09:41:53.361Z INFO  hub[144744] [SIMULATED] connection accepted from pid 144093
+2026-12-16T09:41:53.361Z INFO  hub[144744] [SIMULATED] connection accepted from pid 144725
+2026-12-16T09:41:53.361Z INFO  hub[144744] [SIMULATED] LIGHT: pid 144095 on a new connection, first seq 270 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:41:53.361Z INFO  hub[144744] [SIMULATED] analysis: sensor LIGHT UNKNOWN -> OK: LIGHT ok (SIMULATED data)
+2026-12-16T09:41:53.361Z INFO  hub[144744] [SIMULATED] LIGHT health UNKNOWN -> OK (record seq 270 status OK from pid 144095)
+2026-12-16T09:41:53.361Z INFO  hub[144744] [SIMULATED] SOIL: pid 144093 on a new connection, first seq 54 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:41:53.361Z INFO  hub[144744] [SIMULATED] analysis: sensor SOIL UNKNOWN -> OK: SOIL ok (SIMULATED data)
+2026-12-16T09:41:53.361Z INFO  hub[144744] [SIMULATED] SOIL health UNKNOWN -> OK (record seq 54 status OK from pid 144093)
+2026-12-16T09:41:53.361Z INFO  hub[144744] [SIMULATED] CLIMATE: pid 144725 on a new connection, first seq 31 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:41:53.361Z INFO  hub[144744] [SIMULATED] analysis: sensor CLIMATE UNKNOWN -> OK: CLIMATE ok (SIMULATED data)
+2026-12-16T09:41:53.361Z INFO  hub[144744] [SIMULATED] CLIMATE health UNKNOWN -> OK (record seq 31 status OK from pid 144725)
+2026-12-16T09:42:23.274Z INFO  hub[144744] [SIMULATED] connection from pid 144725 (CLIMATE) closed: EOF; records=31 seq_gaps=0 lost=0 regress=0 decode_errors=0
+2026-12-16T09:42:23.274Z INFO  hub[144744] [SIMULATED] CLIMATE: last connection ended (EOF): analysis marks the sensor process down until its next record
+2026-12-16T09:42:23.274Z WARN  hub[144744] [SIMULATED] analysis: sensor CLIMATE OK -> DOWN: CLIMATE process down (SIMULATED data)
+2026-12-16T09:42:23.286Z WARN  hub[144744] [SIMULATED] analysis: diag SENSOR_SUSPECT OK -> ALERT conf=1.00: CLIMATE process down (SIMULATED data)
+2026-12-16T09:42:24.278Z INFO  hub[144744] [SIMULATED] connection accepted from pid 144797
+2026-12-16T09:42:25.266Z INFO  hub[144744] [SIMULATED] CLIMATE: pid 144797 on a new connection, first seq 0 (new worker process)
+2026-12-16T09:42:25.266Z INFO  hub[144744] [SIMULATED] analysis: sensor CLIMATE seq 61 -> 0: new worker process (SIMULATED data)
+2026-12-16T09:42:25.266Z INFO  hub[144744] [SIMULATED] analysis: sensor CLIMATE DOWN -> RECOVERING: CLIMATE recovering (1/10 good samples) (SIMULATED data)
+2026-12-16T09:42:25.287Z INFO  hub[144744] [SIMULATED] analysis: diag SENSOR_SUSPECT ALERT -> RECOVERING conf=0.70: CLIMATE recovering (1/10 good samples) (SIMULATED data)
+2026-12-16T09:42:56.278Z INFO  hub[144895] [SIMULATED] startup: gh_hub 0.3.0 (M3) pid=144895 run_dir=/tmp/gh-a6-exp2-144065/run1 backend=SIMULATED (from sim.conf) speed=1x period_ms soil=5000 climate=1000 light=1000 stale_after_ms soil=15000 climate=10000 light=10000 (floor 10000) store dir=/tmp/gh-a6-exp2-144065/run1/data seg_max_bytes=1048576 max_segments=64 batch_records=32 batch_ms=1000 heartbeat=supervised
+2026-12-16T09:42:56.278Z INFO  hub[144895] [SIMULATED] stale socket removed: /tmp/gh-a6-exp2-144065/run1/hub.sock (connect failed: nobody listening)
+2026-12-16T09:42:56.281Z INFO  hub[144895] [SIMULATED] store open: seg-0000000000.log clean (76360 bytes), next rec_no=715
+2026-12-16T09:42:56.284Z INFO  hub[144895] [SIMULATED] store recovery: rec_no 710..714 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:42:56.284Z INFO  hub[144895] [SIMULATED] analysis: init SIMULATED speed 1 periods soil 5000 climate 1000 light 1000 ms (33680 bytes static state)
+2026-12-16T09:42:56.284Z INFO  hub[144895] [SIMULATED] listening on /tmp/gh-a6-exp2-144065/run1/hub.sock; analysis started backend=SIMULATED speed=1 period_ms=5000/1000/1000
+2026-12-16T09:42:56.361Z INFO  hub[144895] [SIMULATED] connection accepted from pid 144095
+2026-12-16T09:42:56.361Z INFO  hub[144895] [SIMULATED] connection accepted from pid 144797
+2026-12-16T09:42:56.361Z INFO  hub[144895] [SIMULATED] LIGHT: pid 144095 on a new connection, first seq 333 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:42:56.361Z INFO  hub[144895] [SIMULATED] analysis: sensor LIGHT UNKNOWN -> OK: LIGHT ok (SIMULATED data)
+2026-12-16T09:42:56.361Z INFO  hub[144895] [SIMULATED] LIGHT health UNKNOWN -> OK (record seq 333 status OK from pid 144095)
+2026-12-16T09:42:56.361Z INFO  hub[144895] [SIMULATED] CLIMATE: pid 144797 on a new connection, first seq 31 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:42:56.361Z INFO  hub[144895] [SIMULATED] analysis: sensor CLIMATE UNKNOWN -> OK: CLIMATE ok (SIMULATED data)
+2026-12-16T09:42:56.361Z INFO  hub[144895] [SIMULATED] CLIMATE health UNKNOWN -> OK (record seq 31 status OK from pid 144797)
+2026-12-16T09:42:58.261Z INFO  hub[144895] [SIMULATED] connection accepted from pid 144093
+2026-12-16T09:42:58.266Z INFO  hub[144895] [SIMULATED] SOIL: pid 144093 on a new connection, first seq 67 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:42:58.266Z INFO  hub[144895] [SIMULATED] analysis: sensor SOIL UNKNOWN -> OK: SOIL ok (SIMULATED data)
+2026-12-16T09:42:58.266Z INFO  hub[144895] [SIMULATED] SOIL health UNKNOWN -> OK (record seq 67 status OK from pid 144093)
+2026-12-16T09:43:26.274Z INFO  hub[144895] [SIMULATED] connection from pid 144797 (CLIMATE) closed: EOF; records=31 seq_gaps=0 lost=0 regress=0 decode_errors=0
+2026-12-16T09:43:26.274Z INFO  hub[144895] [SIMULATED] CLIMATE: last connection ended (EOF): analysis marks the sensor process down until its next record
+2026-12-16T09:43:26.274Z WARN  hub[144895] [SIMULATED] analysis: sensor CLIMATE OK -> DOWN: CLIMATE process down (SIMULATED data)
+2026-12-16T09:43:26.284Z WARN  hub[144895] [SIMULATED] analysis: diag SENSOR_SUSPECT OK -> ALERT conf=1.00: CLIMATE process down (SIMULATED data)
+2026-12-16T09:43:27.277Z INFO  hub[144895] [SIMULATED] connection accepted from pid 144936
+2026-12-16T09:43:28.261Z INFO  hub[144895] [SIMULATED] CLIMATE: pid 144936 on a new connection, first seq 0 (new worker process)
+2026-12-16T09:43:28.261Z INFO  hub[144895] [SIMULATED] analysis: sensor CLIMATE seq 61 -> 0: new worker process (SIMULATED data)
+2026-12-16T09:43:28.261Z INFO  hub[144895] [SIMULATED] analysis: sensor CLIMATE DOWN -> RECOVERING: CLIMATE recovering (1/10 good samples) (SIMULATED data)
+2026-12-16T09:43:28.284Z INFO  hub[144895] [SIMULATED] analysis: diag SENSOR_SUSPECT ALERT -> RECOVERING conf=0.70: CLIMATE recovering (1/10 good samples) (SIMULATED data)
+2026-12-16T09:43:59.278Z INFO  hub[144956] [SIMULATED] startup: gh_hub 0.3.0 (M3) pid=144956 run_dir=/tmp/gh-a6-exp2-144065/run1 backend=SIMULATED (from sim.conf) speed=1x period_ms soil=5000 climate=1000 light=1000 stale_after_ms soil=15000 climate=10000 light=10000 (floor 10000) store dir=/tmp/gh-a6-exp2-144065/run1/data seg_max_bytes=1048576 max_segments=64 batch_records=32 batch_ms=1000 heartbeat=supervised
+2026-12-16T09:43:59.278Z INFO  hub[144956] [SIMULATED] stale socket removed: /tmp/gh-a6-exp2-144065/run1/hub.sock (connect failed: nobody listening)
+2026-12-16T09:43:59.283Z INFO  hub[144956] [SIMULATED] store open: seg-0000000000.log clean (90800 bytes), next rec_no=850
+2026-12-16T09:43:59.284Z INFO  hub[144956] [SIMULATED] store recovery: rec_no 846..849 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:43:59.284Z INFO  hub[144956] [SIMULATED] analysis: init SIMULATED speed 1 periods soil 5000 climate 1000 light 1000 ms (33680 bytes static state)
+2026-12-16T09:43:59.284Z INFO  hub[144956] [SIMULATED] listening on /tmp/gh-a6-exp2-144065/run1/hub.sock; analysis started backend=SIMULATED speed=1 period_ms=5000/1000/1000
+2026-12-16T09:43:59.361Z INFO  hub[144956] [SIMULATED] connection accepted from pid 144095
+2026-12-16T09:43:59.361Z INFO  hub[144956] [SIMULATED] connection accepted from pid 144936
+2026-12-16T09:43:59.361Z INFO  hub[144956] [SIMULATED] LIGHT: pid 144095 on a new connection, first seq 396 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:43:59.361Z INFO  hub[144956] [SIMULATED] analysis: sensor LIGHT UNKNOWN -> OK: LIGHT ok (SIMULATED data)
+2026-12-16T09:43:59.361Z INFO  hub[144956] [SIMULATED] LIGHT health UNKNOWN -> OK (record seq 396 status OK from pid 144095)
+2026-12-16T09:43:59.361Z INFO  hub[144956] [SIMULATED] CLIMATE: pid 144936 on a new connection, first seq 31 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:43:59.361Z INFO  hub[144956] [SIMULATED] analysis: sensor CLIMATE UNKNOWN -> OK: CLIMATE ok (SIMULATED data)
+2026-12-16T09:43:59.361Z INFO  hub[144956] [SIMULATED] CLIMATE health UNKNOWN -> OK (record seq 31 status OK from pid 144936)
+2026-12-16T09:44:03.261Z INFO  hub[144956] [SIMULATED] connection accepted from pid 144093
+2026-12-16T09:44:03.261Z INFO  hub[144956] [SIMULATED] SOIL: pid 144093 on a new connection, first seq 80 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:44:03.261Z INFO  hub[144956] [SIMULATED] analysis: sensor SOIL UNKNOWN -> OK: SOIL ok (SIMULATED data)
+2026-12-16T09:44:03.261Z INFO  hub[144956] [SIMULATED] SOIL health UNKNOWN -> OK (record seq 80 status OK from pid 144093)
+2026-12-16T09:44:29.271Z INFO  hub[144956] [SIMULATED] connection from pid 144936 (CLIMATE) closed: EOF; records=31 seq_gaps=0 lost=0 regress=0 decode_errors=0
+2026-12-16T09:44:29.271Z INFO  hub[144956] [SIMULATED] CLIMATE: last connection ended (EOF): analysis marks the sensor process down until its next record
+2026-12-16T09:44:29.271Z WARN  hub[144956] [SIMULATED] analysis: sensor CLIMATE OK -> DOWN: CLIMATE process down (SIMULATED data)
+2026-12-16T09:44:29.285Z WARN  hub[144956] [SIMULATED] analysis: diag SENSOR_SUSPECT OK -> ALERT conf=1.00: CLIMATE process down (SIMULATED data)
+2026-12-16T09:44:30.276Z INFO  hub[144956] [SIMULATED] connection accepted from pid 145002
+2026-12-16T09:44:31.261Z INFO  hub[144956] [SIMULATED] CLIMATE: pid 145002 on a new connection, first seq 0 (new worker process)
+2026-12-16T09:44:31.261Z INFO  hub[144956] [SIMULATED] analysis: sensor CLIMATE seq 61 -> 0: new worker process (SIMULATED data)
+2026-12-16T09:44:31.261Z INFO  hub[144956] [SIMULATED] analysis: sensor CLIMATE DOWN -> RECOVERING: CLIMATE recovering (1/10 good samples) (SIMULATED data)
+2026-12-16T09:44:31.285Z INFO  hub[144956] [SIMULATED] analysis: diag SENSOR_SUSPECT ALERT -> RECOVERING conf=0.70: CLIMATE recovering (1/10 good samples) (SIMULATED data)
+2026-12-16T09:45:02.271Z INFO  hub[145022] [SIMULATED] startup: gh_hub 0.3.0 (M3) pid=145022 run_dir=/tmp/gh-a6-exp2-144065/run1 backend=SIMULATED (from sim.conf) speed=1x period_ms soil=5000 climate=1000 light=1000 stale_after_ms soil=15000 climate=10000 light=10000 (floor 10000) store dir=/tmp/gh-a6-exp2-144065/run1/data seg_max_bytes=1048576 max_segments=64 batch_records=32 batch_ms=1000 heartbeat=supervised
+2026-12-16T09:45:02.271Z INFO  hub[145022] [SIMULATED] stale socket removed: /tmp/gh-a6-exp2-144065/run1/hub.sock (connect failed: nobody listening)
+2026-12-16T09:45:02.275Z INFO  hub[145022] [SIMULATED] store open: seg-0000000000.log clean (105240 bytes), next rec_no=985
+2026-12-16T09:45:02.278Z INFO  hub[145022] [SIMULATED] store recovery: rec_no 981..984 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:45:02.278Z INFO  hub[145022] [SIMULATED] analysis: init SIMULATED speed 1 periods soil 5000 climate 1000 light 1000 ms (33680 bytes static state)
+2026-12-16T09:45:02.278Z INFO  hub[145022] [SIMULATED] listening on /tmp/gh-a6-exp2-144065/run1/hub.sock; analysis started backend=SIMULATED speed=1 period_ms=5000/1000/1000
+2026-12-16T09:45:02.361Z INFO  hub[145022] [SIMULATED] connection accepted from pid 144095
+2026-12-16T09:45:02.361Z INFO  hub[145022] [SIMULATED] LIGHT: pid 144095 on a new connection, first seq 459 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:45:02.361Z INFO  hub[145022] [SIMULATED] analysis: sensor LIGHT UNKNOWN -> OK: LIGHT ok (SIMULATED data)
+2026-12-16T09:45:02.361Z INFO  hub[145022] [SIMULATED] LIGHT health UNKNOWN -> OK (record seq 459 status OK from pid 144095)
+2026-12-16T09:45:02.361Z INFO  hub[145022] [SIMULATED] connection accepted from pid 145002
+2026-12-16T09:45:02.361Z INFO  hub[145022] [SIMULATED] CLIMATE: pid 145002 on a new connection, first seq 31 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:45:02.361Z INFO  hub[145022] [SIMULATED] analysis: sensor CLIMATE UNKNOWN -> OK: CLIMATE ok (SIMULATED data)
+2026-12-16T09:45:02.361Z INFO  hub[145022] [SIMULATED] CLIMATE health UNKNOWN -> OK (record seq 31 status OK from pid 145002)
+2026-12-16T09:45:03.261Z INFO  hub[145022] [SIMULATED] connection accepted from pid 144093
+2026-12-16T09:45:03.261Z INFO  hub[145022] [SIMULATED] SOIL: pid 144093 on a new connection, first seq 92 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:45:03.261Z INFO  hub[145022] [SIMULATED] analysis: sensor SOIL UNKNOWN -> OK: SOIL ok (SIMULATED data)
+2026-12-16T09:45:03.261Z INFO  hub[145022] [SIMULATED] SOIL health UNKNOWN -> OK (record seq 92 status OK from pid 144093)
+2026-12-16T09:45:32.270Z INFO  hub[145022] [SIMULATED] connection from pid 145002 (CLIMATE) closed: EOF; records=31 seq_gaps=0 lost=0 regress=0 decode_errors=0
+2026-12-16T09:45:32.270Z INFO  hub[145022] [SIMULATED] CLIMATE: last connection ended (EOF): analysis marks the sensor process down until its next record
+2026-12-16T09:45:32.270Z WARN  hub[145022] [SIMULATED] analysis: sensor CLIMATE OK -> DOWN: CLIMATE process down (SIMULATED data)
+2026-12-16T09:45:32.279Z WARN  hub[145022] [SIMULATED] analysis: diag SENSOR_SUSPECT OK -> ALERT conf=1.00: CLIMATE process down (SIMULATED data)
+2026-12-16T09:45:33.275Z INFO  hub[145022] [SIMULATED] connection accepted from pid 145066
+2026-12-16T09:45:34.261Z INFO  hub[145022] [SIMULATED] CLIMATE: pid 145066 on a new connection, first seq 0 (new worker process)
+2026-12-16T09:45:34.261Z INFO  hub[145022] [SIMULATED] analysis: sensor CLIMATE seq 61 -> 0: new worker process (SIMULATED data)
+2026-12-16T09:45:34.261Z INFO  hub[145022] [SIMULATED] analysis: sensor CLIMATE DOWN -> RECOVERING: CLIMATE recovering (1/10 good samples) (SIMULATED data)
+2026-12-16T09:45:34.278Z INFO  hub[145022] [SIMULATED] analysis: diag SENSOR_SUSPECT ALERT -> RECOVERING conf=0.70: CLIMATE recovering (1/10 good samples) (SIMULATED data)
+2026-12-16T09:46:05.279Z INFO  hub[145088] [SIMULATED] startup: gh_hub 0.3.0 (M3) pid=145088 run_dir=/tmp/gh-a6-exp2-144065/run1 backend=SIMULATED (from sim.conf) speed=1x period_ms soil=5000 climate=1000 light=1000 stale_after_ms soil=15000 climate=10000 light=10000 (floor 10000) store dir=/tmp/gh-a6-exp2-144065/run1/data seg_max_bytes=1048576 max_segments=64 batch_records=32 batch_ms=1000 heartbeat=supervised
+2026-12-16T09:46:05.279Z INFO  hub[145088] [SIMULATED] stale socket removed: /tmp/gh-a6-exp2-144065/run1/hub.sock (connect failed: nobody listening)
+2026-12-16T09:46:05.285Z INFO  hub[145088] [SIMULATED] store open: seg-0000000000.log clean (119776 bytes), next rec_no=1121
+2026-12-16T09:46:05.292Z INFO  hub[145088] [SIMULATED] store recovery: rec_no 1117..1120 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:46:05.292Z INFO  hub[145088] [SIMULATED] analysis: init SIMULATED speed 1 periods soil 5000 climate 1000 light 1000 ms (33680 bytes static state)
+2026-12-16T09:46:05.292Z INFO  hub[145088] [SIMULATED] listening on /tmp/gh-a6-exp2-144065/run1/hub.sock; analysis started backend=SIMULATED speed=1 period_ms=5000/1000/1000
+2026-12-16T09:46:05.361Z INFO  hub[145088] [SIMULATED] connection accepted from pid 145066
+2026-12-16T09:46:05.361Z INFO  hub[145088] [SIMULATED] connection accepted from pid 144095
+2026-12-16T09:46:05.361Z INFO  hub[145088] [SIMULATED] CLIMATE: pid 145066 on a new connection, first seq 31 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:46:05.361Z INFO  hub[145088] [SIMULATED] analysis: sensor CLIMATE UNKNOWN -> OK: CLIMATE ok (SIMULATED data)
+2026-12-16T09:46:05.361Z INFO  hub[145088] [SIMULATED] CLIMATE health UNKNOWN -> OK (record seq 31 status OK from pid 145066)
+2026-12-16T09:46:05.361Z INFO  hub[145088] [SIMULATED] LIGHT: pid 144095 on a new connection, first seq 522 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:46:05.361Z INFO  hub[145088] [SIMULATED] analysis: sensor LIGHT UNKNOWN -> OK: LIGHT ok (SIMULATED data)
+2026-12-16T09:46:05.361Z INFO  hub[145088] [SIMULATED] LIGHT health UNKNOWN -> OK (record seq 522 status OK from pid 144095)
+2026-12-16T09:46:08.261Z INFO  hub[145088] [SIMULATED] connection accepted from pid 144093
+2026-12-16T09:46:08.261Z INFO  hub[145088] [SIMULATED] SOIL: pid 144093 on a new connection, first seq 105 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:46:08.261Z INFO  hub[145088] [SIMULATED] analysis: sensor SOIL UNKNOWN -> OK: SOIL ok (SIMULATED data)
+2026-12-16T09:46:08.261Z INFO  hub[145088] [SIMULATED] SOIL health UNKNOWN -> OK (record seq 105 status OK from pid 144093)
+2026-12-16T09:46:35.274Z INFO  hub[145088] [SIMULATED] connection from pid 145066 (CLIMATE) closed: EOF; records=31 seq_gaps=0 lost=0 regress=0 decode_errors=0
+2026-12-16T09:46:35.274Z INFO  hub[145088] [SIMULATED] CLIMATE: last connection ended (EOF): analysis marks the sensor process down until its next record
+2026-12-16T09:46:35.274Z WARN  hub[145088] [SIMULATED] analysis: sensor CLIMATE OK -> DOWN: CLIMATE process down (SIMULATED data)
+2026-12-16T09:46:35.293Z WARN  hub[145088] [SIMULATED] analysis: diag SENSOR_SUSPECT OK -> ALERT conf=1.00: CLIMATE process down (SIMULATED data)
+2026-12-16T09:46:36.279Z INFO  hub[145088] [SIMULATED] connection accepted from pid 145127
+2026-12-16T09:46:37.261Z INFO  hub[145088] [SIMULATED] CLIMATE: pid 145127 on a new connection, first seq 0 (new worker process)
+2026-12-16T09:46:37.261Z INFO  hub[145088] [SIMULATED] analysis: sensor CLIMATE seq 61 -> 0: new worker process (SIMULATED data)
+2026-12-16T09:46:37.261Z INFO  hub[145088] [SIMULATED] analysis: sensor CLIMATE DOWN -> RECOVERING: CLIMATE recovering (1/10 good samples) (SIMULATED data)
+2026-12-16T09:46:37.292Z INFO  hub[145088] [SIMULATED] analysis: diag SENSOR_SUSPECT ALERT -> RECOVERING conf=0.70: CLIMATE recovering (1/10 good samples) (SIMULATED data)
+2026-12-16T09:47:08.276Z INFO  hub[145167] [SIMULATED] startup: gh_hub 0.3.0 (M3) pid=145167 run_dir=/tmp/gh-a6-exp2-144065/run1 backend=SIMULATED (from sim.conf) speed=1x period_ms soil=5000 climate=1000 light=1000 stale_after_ms soil=15000 climate=10000 light=10000 (floor 10000) store dir=/tmp/gh-a6-exp2-144065/run1/data seg_max_bytes=1048576 max_segments=64 batch_records=32 batch_ms=1000 heartbeat=supervised
+2026-12-16T09:47:08.277Z INFO  hub[145167] [SIMULATED] stale socket removed: /tmp/gh-a6-exp2-144065/run1/hub.sock (connect failed: nobody listening)
+2026-12-16T09:47:08.283Z INFO  hub[145167] [SIMULATED] store open: seg-0000000000.log clean (133984 bytes), next rec_no=1254
+2026-12-16T09:47:08.289Z INFO  hub[145167] [SIMULATED] store recovery: rec_no 1250..1253 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:47:08.289Z INFO  hub[145167] [SIMULATED] analysis: init SIMULATED speed 1 periods soil 5000 climate 1000 light 1000 ms (33680 bytes static state)
+2026-12-16T09:47:08.289Z INFO  hub[145167] [SIMULATED] listening on /tmp/gh-a6-exp2-144065/run1/hub.sock; analysis started backend=SIMULATED speed=1 period_ms=5000/1000/1000
+2026-12-16T09:47:08.361Z INFO  hub[145167] [SIMULATED] connection accepted from pid 144093
+2026-12-16T09:47:08.361Z INFO  hub[145167] [SIMULATED] SOIL: pid 144093 on a new connection, first seq 117 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:47:08.361Z INFO  hub[145167] [SIMULATED] analysis: sensor SOIL UNKNOWN -> OK: SOIL ok (SIMULATED data)
+2026-12-16T09:47:08.361Z INFO  hub[145167] [SIMULATED] SOIL health UNKNOWN -> OK (record seq 117 status OK from pid 144093)
+2026-12-16T09:47:08.361Z INFO  hub[145167] [SIMULATED] connection accepted from pid 144095
+2026-12-16T09:47:08.361Z INFO  hub[145167] [SIMULATED] LIGHT: pid 144095 on a new connection, first seq 585 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:47:08.361Z INFO  hub[145167] [SIMULATED] analysis: sensor LIGHT UNKNOWN -> OK: LIGHT ok (SIMULATED data)
+2026-12-16T09:47:08.361Z INFO  hub[145167] [SIMULATED] LIGHT health UNKNOWN -> OK (record seq 585 status OK from pid 144095)
+2026-12-16T09:47:08.361Z INFO  hub[145167] [SIMULATED] connection accepted from pid 145127
+2026-12-16T09:47:08.361Z INFO  hub[145167] [SIMULATED] CLIMATE: pid 145127 on a new connection, first seq 31 (worker already running (seq continues), not seen by this hub before)
+2026-12-16T09:47:08.361Z INFO  hub[145167] [SIMULATED] analysis: sensor CLIMATE UNKNOWN -> OK: CLIMATE ok (SIMULATED data)
+2026-12-16T09:47:08.361Z INFO  hub[145167] [SIMULATED] CLIMATE health UNKNOWN -> OK (record seq 31 status OK from pid 145127)
+2026-12-16T09:47:38.274Z INFO  hub[145167] [SIMULATED] connection from pid 145127 (CLIMATE) closed: EOF; records=31 seq_gaps=0 lost=0 regress=0 decode_errors=0
+2026-12-16T09:47:38.274Z INFO  hub[145167] [SIMULATED] CLIMATE: last connection ended (EOF): analysis marks the sensor process down until its next record
+2026-12-16T09:47:38.274Z WARN  hub[145167] [SIMULATED] analysis: sensor CLIMATE OK -> DOWN: CLIMATE process down (SIMULATED data)
+2026-12-16T09:47:38.289Z WARN  hub[145167] [SIMULATED] analysis: diag SENSOR_SUSPECT OK -> ALERT conf=1.00: CLIMATE process down (SIMULATED data)
+2026-12-16T09:47:39.279Z INFO  hub[145167] [SIMULATED] connection accepted from pid 145581
+2026-12-16T09:47:40.266Z INFO  hub[145167] [SIMULATED] CLIMATE: pid 145581 on a new connection, first seq 0 (new worker process)
+2026-12-16T09:47:40.267Z INFO  hub[145167] [SIMULATED] analysis: sensor CLIMATE seq 61 -> 0: new worker process (SIMULATED data)
+2026-12-16T09:47:40.267Z INFO  hub[145167] [SIMULATED] analysis: sensor CLIMATE DOWN -> RECOVERING: CLIMATE recovering (1/10 good samples) (SIMULATED data)
+2026-12-16T09:47:40.290Z INFO  hub[145167] [SIMULATED] analysis: diag SENSOR_SUSPECT ALERT -> RECOVERING conf=0.70: CLIMATE recovering (1/10 good samples) (SIMULATED data)
+2026-12-16T09:48:24.308Z INFO  hub[145167] [SIMULATED] connection from pid 144093 (SOIL) closed: EOF; records=16 seq_gaps=0 lost=0 regress=0 decode_errors=0
+2026-12-16T09:48:24.308Z INFO  hub[145167] [SIMULATED] SOIL: last connection ended (EOF): analysis marks the sensor process down until its next record
+2026-12-16T09:48:24.308Z WARN  hub[145167] [SIMULATED] analysis: sensor SOIL OK -> DOWN: SOIL process down (SIMULATED data)
+2026-12-16T09:48:24.308Z INFO  hub[145167] [SIMULATED] connection from pid 145581 (CLIMATE) closed: EOF; records=45 seq_gaps=0 lost=0 regress=0 decode_errors=0
+2026-12-16T09:48:24.308Z INFO  hub[145167] [SIMULATED] CLIMATE: last connection ended (EOF): analysis marks the sensor process down until its next record
+2026-12-16T09:48:24.308Z WARN  hub[145167] [SIMULATED] analysis: sensor CLIMATE RECOVERING -> DOWN: CLIMATE process down (SIMULATED data)
+2026-12-16T09:48:24.308Z INFO  hub[145167] [SIMULATED] connection from pid 144095 (LIGHT) closed: EOF; records=77 seq_gaps=0 lost=0 regress=0 decode_errors=0
+2026-12-16T09:48:24.308Z INFO  hub[145167] [SIMULATED] LIGHT: last connection ended (EOF): analysis marks the sensor process down until its next record
+2026-12-16T09:48:24.308Z WARN  hub[145167] [SIMULATED] analysis: sensor LIGHT OK -> DOWN: LIGHT process down (SIMULATED data)
+2026-12-16T09:48:24.309Z INFO  hub[145167] [SIMULATED] stopping: SIGTERM
+2026-12-16T09:48:24.312Z INFO  hub[145167] [SIMULATED] store close: /tmp/gh-a6-exp2-144065/run1/data next rec_no=1423 fsyncs=50+0 bytes=18184
+2026-12-16T09:48:24.312Z INFO  hub[145167] [SIMULATED] analysis: stop after 169 records 77 ticks (SIMULATED data)
+2026-12-16T09:48:24.312Z INFO  hub[145167] [SIMULATED] shutdown (SIGTERM): stats: uptime_s=76 loops=219 conns open=0 accepted=4 rejected=0 fd_exhausted=0 unidentified_decode=0 | SOIL=OK records=16 gaps=0 lost=0 decode=0 proto=0 stale_events=0 | CLIMATE=OK records=76 gaps=0 lost=0 decode=0 proto=0 stale_events=0 | LIGHT=OK records=77 gaps=0 lost=0 decode=0 proto=0 stale_events=0 | store=CLOSED appended=169 committed=168 dropped_down=0 refused=0 uncertain=0 reopens=0 | heartbeats=77 rss_kb=2420

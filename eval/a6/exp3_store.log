@@ -1,0 +1,561 @@
+2026-12-16T09:36:18.475Z INFO  store_bench[143560] [SIMULATED] store open: /tmp/gh-a6-exp3-143540/store new, created seg 0
+2026-12-16T09:36:18.647Z INFO  store_bench[143561] [SIMULATED] store open: seg-0000000000.log clean (31080 bytes), next rec_no=320
+2026-12-16T09:36:18.650Z INFO  store_bench[143561] [SIMULATED] store recovery: rec_no 288..319 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:18.650Z INFO  store_bench[143561] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=320 fsyncs=1+0 bytes=40
+2026-12-16T09:36:18.660Z INFO  store_bench[143563] [SIMULATED] store open: seg-0000000000.log clean (31120 bytes), next rec_no=320
+2026-12-16T09:36:19.505Z INFO  store_bench[143583] [SIMULATED] store open: seg-0000000002.log clean (62240 bytes), next rec_no=1986
+2026-12-16T09:36:19.507Z INFO  store_bench[143583] [SIMULATED] store recovery: rec_no 1954..1985 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:19.507Z INFO  store_bench[143583] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=1986 fsyncs=1+0 bytes=40
+2026-12-16T09:36:19.529Z INFO  store_bench[143585] [SIMULATED] store open: seg-0000000002.log clean (62280 bytes), next rec_no=1986
+2026-12-16T09:36:20.315Z INFO  store_bench[143586] [SIMULATED] store open: seg-0000000005.log clean (15560 bytes), next rec_no=3525
+2026-12-16T09:36:20.317Z INFO  store_bench[143586] [SIMULATED] store recovery: rec_no 3493..3524 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:20.317Z INFO  store_bench[143586] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=3525 fsyncs=1+0 bytes=40
+2026-12-16T09:36:20.345Z INFO  store_bench[143588] [SIMULATED] store open: seg-0000000005.log clean (15600 bytes), next rec_no=3525
+2026-12-16T09:36:20.961Z INFO  store_bench[143605] [SIMULATED] store open: seg-0000000007.log clean (3112 bytes), next rec_no=4743
+2026-12-16T09:36:20.963Z INFO  store_bench[143605] [SIMULATED] store recovery: rec_no 4711..4742 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:20.963Z INFO  store_bench[143605] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=4743 fsyncs=1+0 bytes=40
+2026-12-16T09:36:21.004Z INFO  store_bench[143607] [SIMULATED] store open: seg-0000000007.log clean (3152 bytes), next rec_no=4743
+2026-12-16T09:36:21.325Z INFO  store_bench[143608] [SIMULATED] store open: seg-0000000007.log clean (62240 bytes), next rec_no=5351
+2026-12-16T09:36:21.328Z INFO  store_bench[143608] [SIMULATED] store recovery: rec_no 5319..5350 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:21.328Z INFO  store_bench[143608] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=5351 fsyncs=1+0 bytes=40
+2026-12-16T09:36:21.356Z INFO  store_bench[143610] [SIMULATED] store open: seg-0000000007.log clean (62280 bytes), next rec_no=5351
+2026-12-16T09:36:21.376Z INFO  store_bench[143610] [SIMULATED] store retention: deleted seg-0000000000.log
+2026-12-16T09:36:21.713Z INFO  store_bench[143610] [SIMULATED] store retention: deleted seg-0000000001.log
+2026-12-16T09:36:22.050Z INFO  store_bench[143610] [SIMULATED] store retention: deleted seg-0000000002.log
+2026-12-16T09:36:22.282Z INFO  store_bench[143621] [SIMULATED] store open: seg-0000000010.log clean (43568 bytes), next rec_no=7178
+2026-12-16T09:36:22.286Z INFO  store_bench[143621] [SIMULATED] store recovery: rec_no 7146..7177 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:22.286Z INFO  store_bench[143621] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=7178 fsyncs=1+0 bytes=40
+2026-12-16T09:36:22.324Z INFO  store_bench[143623] [SIMULATED] store open: seg-0000000010.log clean (43608 bytes), next rec_no=7178
+2026-12-16T09:36:22.440Z INFO  store_bench[143623] [SIMULATED] store retention: deleted seg-0000000003.log
+2026-12-16T09:36:22.651Z INFO  store_bench[143624] [SIMULATED] store open: seg-0000000011.log clean (40456 bytes), next rec_no=7819
+2026-12-16T09:36:22.652Z INFO  store_bench[143624] [SIMULATED] store recovery: rec_no 7787..7818 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:22.652Z INFO  store_bench[143624] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=7819 fsyncs=1+0 bytes=40
+2026-12-16T09:36:22.683Z INFO  store_bench[143626] [SIMULATED] store open: seg-0000000011.log clean (40496 bytes), next rec_no=7819
+2026-12-16T09:36:22.815Z INFO  store_bench[143626] [SIMULATED] store retention: deleted seg-0000000004.log
+2026-12-16T09:36:23.152Z INFO  store_bench[143626] [SIMULATED] store retention: deleted seg-0000000005.log
+2026-12-16T09:36:23.316Z INFO  store_bench[143634] [SIMULATED] store open: seg-0000000013.log clean (31120 bytes), next rec_no=9069
+2026-12-16T09:36:23.317Z INFO  store_bench[143634] [SIMULATED] store recovery: rec_no 9037..9068 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:23.317Z INFO  store_bench[143634] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=9069 fsyncs=1+0 bytes=40
+2026-12-16T09:36:23.346Z INFO  store_bench[143636] [SIMULATED] store open: seg-0000000013.log clean (31160 bytes), next rec_no=9069
+2026-12-16T09:36:23.526Z INFO  store_bench[143636] [SIMULATED] store retention: deleted seg-0000000006.log
+2026-12-16T09:36:23.862Z INFO  store_bench[143636] [SIMULATED] store retention: deleted seg-0000000007.log
+2026-12-16T09:36:23.947Z INFO  store_bench[143637] [SIMULATED] store open: seg-0000000015.log clean (15560 bytes), next rec_no=10255
+2026-12-16T09:36:23.948Z INFO  store_bench[143637] [SIMULATED] store recovery: rec_no 10223..10254 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:23.948Z INFO  store_bench[143637] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=10255 fsyncs=1+0 bytes=40
+2026-12-16T09:36:23.975Z INFO  store_bench[143639] [SIMULATED] store open: seg-0000000015.log clean (15600 bytes), next rec_no=10255
+2026-12-16T09:36:24.235Z INFO  store_bench[143639] [SIMULATED] store retention: deleted seg-0000000008.log
+2026-12-16T09:36:24.571Z INFO  store_bench[143639] [SIMULATED] store retention: deleted seg-0000000009.log
+2026-12-16T09:36:24.908Z INFO  store_bench[143639] [SIMULATED] store retention: deleted seg-0000000010.log
+2026-12-16T09:36:24.925Z INFO  store_bench[143641] [SIMULATED] store open: seg-0000000018.log clean (3112 bytes), next rec_no=12146
+2026-12-16T09:36:24.926Z INFO  store_bench[143641] [SIMULATED] store recovery: rec_no 12114..12145 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:24.926Z INFO  store_bench[143641] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=12146 fsyncs=1+0 bytes=40
+2026-12-16T09:36:24.952Z INFO  store_bench[143643] [SIMULATED] store open: seg-0000000018.log clean (3152 bytes), next rec_no=12146
+2026-12-16T09:36:25.014Z INFO  store_bench[143644] [SIMULATED] store open: seg-0000000018.log clean (12448 bytes), next rec_no=12242
+2026-12-16T09:36:25.016Z INFO  store_bench[143644] [SIMULATED] store recovery: rec_no 12210..12241 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:25.016Z INFO  store_bench[143644] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=12242 fsyncs=1+0 bytes=40
+2026-12-16T09:36:25.043Z INFO  store_bench[143646] [SIMULATED] store open: seg-0000000018.log clean (12488 bytes), next rec_no=12242
+2026-12-16T09:36:25.319Z INFO  store_bench[143646] [SIMULATED] store retention: deleted seg-0000000011.log
+2026-12-16T09:36:25.656Z INFO  store_bench[143646] [SIMULATED] store retention: deleted seg-0000000012.log
+2026-12-16T09:36:25.992Z INFO  store_bench[143646] [SIMULATED] store retention: deleted seg-0000000013.log
+2026-12-16T09:36:26.031Z INFO  store_bench[143652] [SIMULATED] store open: seg-0000000021.log clean (6224 bytes), next rec_no=14197
+2026-12-16T09:36:26.032Z INFO  store_bench[143652] [SIMULATED] store recovery: rec_no 14165..14196 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:26.032Z INFO  store_bench[143652] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=14197 fsyncs=1+0 bytes=40
+2026-12-16T09:36:26.079Z INFO  store_bench[143654] [SIMULATED] store open: seg-0000000021.log clean (6264 bytes), next rec_no=14197
+2026-12-16T09:36:26.388Z INFO  store_bench[143654] [SIMULATED] store retention: deleted seg-0000000014.log
+2026-12-16T09:36:26.724Z INFO  store_bench[143654] [SIMULATED] store retention: deleted seg-0000000015.log
+2026-12-16T09:36:26.773Z INFO  store_bench[143663] [SIMULATED] store open: seg-0000000023.log clean (9336 bytes), next rec_no=15575
+2026-12-16T09:36:26.774Z INFO  store_bench[143663] [SIMULATED] store recovery: rec_no 15543..15574 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:26.774Z INFO  store_bench[143663] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=15575 fsyncs=1+0 bytes=40
+2026-12-16T09:36:26.804Z INFO  store_bench[143665] [SIMULATED] store open: seg-0000000023.log clean (9376 bytes), next rec_no=15575
+2026-12-16T09:36:27.097Z INFO  store_bench[143665] [SIMULATED] store retention: deleted seg-0000000016.log
+2026-12-16T09:36:27.428Z INFO  store_bench[143670] [SIMULATED] store open: seg-0000000024.log clean (62240 bytes), next rec_no=16792
+2026-12-16T09:36:27.430Z INFO  store_bench[143670] [SIMULATED] store recovery: rec_no 16760..16791 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:27.430Z INFO  store_bench[143670] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=16792 fsyncs=1+0 bytes=40
+2026-12-16T09:36:27.465Z INFO  store_bench[143672] [SIMULATED] store open: seg-0000000024.log clean (62280 bytes), next rec_no=16792
+2026-12-16T09:36:27.485Z INFO  store_bench[143672] [SIMULATED] store retention: deleted seg-0000000017.log
+2026-12-16T09:36:27.801Z INFO  store_bench[143676] [SIMULATED] store open: seg-0000000025.log clean (59128 bytes), next rec_no=17433
+2026-12-16T09:36:27.804Z INFO  store_bench[143676] [SIMULATED] store recovery: rec_no 17401..17432 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:27.804Z INFO  store_bench[143676] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=17433 fsyncs=1+0 bytes=40
+2026-12-16T09:36:27.835Z INFO  store_bench[143678] [SIMULATED] store open: seg-0000000025.log clean (59168 bytes), next rec_no=17433
+2026-12-16T09:36:27.871Z INFO  store_bench[143678] [SIMULATED] store retention: deleted seg-0000000018.log
+2026-12-16T09:36:28.208Z INFO  store_bench[143678] [SIMULATED] store retention: deleted seg-0000000019.log
+2026-12-16T09:36:28.411Z INFO  store_bench[143679] [SIMULATED] store open: seg-0000000027.log clean (37344 bytes), next rec_no=18555
+2026-12-16T09:36:28.414Z INFO  store_bench[143679] [SIMULATED] store recovery: rec_no 18523..18554 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:28.414Z INFO  store_bench[143679] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=18555 fsyncs=1+0 bytes=40
+2026-12-16T09:36:28.448Z INFO  store_bench[143681] [SIMULATED] store open: seg-0000000027.log clean (37384 bytes), next rec_no=18555
+2026-12-16T09:36:28.596Z INFO  store_bench[143681] [SIMULATED] store retention: deleted seg-0000000020.log
+2026-12-16T09:36:28.809Z INFO  store_bench[143682] [SIMULATED] store open: seg-0000000028.log clean (40456 bytes), next rec_no=19260
+2026-12-16T09:36:28.810Z INFO  store_bench[143682] [SIMULATED] store recovery: rec_no 19228..19259 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:28.810Z INFO  store_bench[143682] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=19260 fsyncs=1+0 bytes=40
+2026-12-16T09:36:28.853Z INFO  store_bench[143684] [SIMULATED] store open: seg-0000000028.log clean (40496 bytes), next rec_no=19260
+2026-12-16T09:36:28.985Z INFO  store_bench[143684] [SIMULATED] store retention: deleted seg-0000000021.log
+2026-12-16T09:36:29.321Z INFO  store_bench[143684] [SIMULATED] store retention: deleted seg-0000000022.log
+2026-12-16T09:36:29.600Z INFO  store_bench[143685] [SIMULATED] store open: seg-0000000030.log clean (52904 bytes), next rec_no=20734
+2026-12-16T09:36:29.602Z INFO  store_bench[143685] [SIMULATED] store recovery: rec_no 20702..20733 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:29.602Z INFO  store_bench[143685] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=20734 fsyncs=1+0 bytes=40
+2026-12-16T09:36:29.637Z INFO  store_bench[143687] [SIMULATED] store open: seg-0000000030.log clean (52944 bytes), next rec_no=20734
+2026-12-16T09:36:29.706Z INFO  store_bench[143687] [SIMULATED] store retention: deleted seg-0000000023.log
+2026-12-16T09:36:29.754Z INFO  store_bench[143688] [SIMULATED] store open: seg-0000000031.log clean (9336 bytes), next rec_no=20959
+2026-12-16T09:36:29.756Z INFO  store_bench[143688] [SIMULATED] store recovery: rec_no 20927..20958 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:29.756Z INFO  store_bench[143688] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=20959 fsyncs=1+0 bytes=40
+2026-12-16T09:36:29.783Z INFO  store_bench[143690] [SIMULATED] store open: seg-0000000031.log clean (9376 bytes), next rec_no=20959
+2026-12-16T09:36:30.075Z INFO  store_bench[143690] [SIMULATED] store retention: deleted seg-0000000024.log
+2026-12-16T09:36:30.199Z INFO  store_bench[143691] [SIMULATED] store open: seg-0000000032.log clean (21784 bytes), next rec_no=21760
+2026-12-16T09:36:30.201Z INFO  store_bench[143691] [SIMULATED] store recovery: rec_no 21728..21759 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:30.201Z INFO  store_bench[143691] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=21760 fsyncs=1+0 bytes=40
+2026-12-16T09:36:30.234Z INFO  store_bench[143693] [SIMULATED] store open: seg-0000000032.log clean (21824 bytes), next rec_no=21760
+2026-12-16T09:36:30.462Z INFO  store_bench[143693] [SIMULATED] store retention: deleted seg-0000000025.log
+2026-12-16T09:36:30.799Z INFO  store_bench[143693] [SIMULATED] store retention: deleted seg-0000000026.log
+2026-12-16T09:36:30.821Z INFO  store_bench[143710] [SIMULATED] store open: seg-0000000034.log clean (3112 bytes), next rec_no=22914
+2026-12-16T09:36:30.823Z INFO  store_bench[143710] [SIMULATED] store recovery: rec_no 22882..22913 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:30.823Z INFO  store_bench[143710] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=22914 fsyncs=1+0 bytes=40
+2026-12-16T09:36:30.855Z INFO  store_bench[143712] [SIMULATED] store open: seg-0000000034.log clean (3152 bytes), next rec_no=22914
+2026-12-16T09:36:31.180Z INFO  store_bench[143712] [SIMULATED] store retention: deleted seg-0000000027.log
+2026-12-16T09:36:31.516Z INFO  store_bench[143712] [SIMULATED] store retention: deleted seg-0000000028.log
+2026-12-16T09:36:31.751Z INFO  store_bench[143729] [SIMULATED] store open: seg-0000000036.log clean (43568 bytes), next rec_no=24676
+2026-12-16T09:36:31.753Z INFO  store_bench[143729] [SIMULATED] store recovery: rec_no 24644..24675 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:31.753Z INFO  store_bench[143729] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=24676 fsyncs=1+0 bytes=40
+2026-12-16T09:36:31.790Z INFO  store_bench[143731] [SIMULATED] store open: seg-0000000036.log clean (43608 bytes), next rec_no=24676
+2026-12-16T09:36:31.906Z INFO  store_bench[143731] [SIMULATED] store retention: deleted seg-0000000029.log
+2026-12-16T09:36:32.242Z INFO  store_bench[143731] [SIMULATED] store retention: deleted seg-0000000030.log
+2026-12-16T09:36:32.498Z INFO  store_bench[143732] [SIMULATED] store open: seg-0000000038.log clean (46680 bytes), next rec_no=26054
+2026-12-16T09:36:32.500Z INFO  store_bench[143732] [SIMULATED] store recovery: rec_no 26022..26053 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:32.500Z INFO  store_bench[143732] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=26054 fsyncs=1+0 bytes=40
+2026-12-16T09:36:32.534Z INFO  store_bench[143734] [SIMULATED] store open: seg-0000000038.log clean (46720 bytes), next rec_no=26054
+2026-12-16T09:36:32.635Z INFO  store_bench[143734] [SIMULATED] store retention: deleted seg-0000000031.log
+2026-12-16T09:36:32.971Z INFO  store_bench[143734] [SIMULATED] store retention: deleted seg-0000000032.log
+2026-12-16T09:36:33.308Z INFO  store_bench[143734] [SIMULATED] store retention: deleted seg-0000000033.log
+2026-12-16T09:36:33.450Z INFO  store_bench[143751] [SIMULATED] store open: seg-0000000041.log clean (24896 bytes), next rec_no=27849
+2026-12-16T09:36:33.452Z INFO  store_bench[143751] [SIMULATED] store recovery: rec_no 27817..27848 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:33.452Z INFO  store_bench[143751] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=27849 fsyncs=1+0 bytes=40
+2026-12-16T09:36:33.481Z INFO  store_bench[143753] [SIMULATED] store open: seg-0000000041.log clean (24936 bytes), next rec_no=27849
+2026-12-16T09:36:33.693Z INFO  store_bench[143753] [SIMULATED] store retention: deleted seg-0000000034.log
+2026-12-16T09:36:34.029Z INFO  store_bench[143753] [SIMULATED] store retention: deleted seg-0000000035.log
+2026-12-16T09:36:34.367Z INFO  store_bench[143753] [SIMULATED] store retention: deleted seg-0000000036.log
+2026-12-16T09:36:34.410Z INFO  store_bench[143764] [SIMULATED] store open: seg-0000000044.log clean (6224 bytes), next rec_no=29676
+2026-12-16T09:36:34.413Z INFO  store_bench[143764] [SIMULATED] store recovery: rec_no 29644..29675 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:34.413Z INFO  store_bench[143764] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=29676 fsyncs=1+0 bytes=40
+2026-12-16T09:36:34.442Z INFO  store_bench[143771] [SIMULATED] store open: seg-0000000044.log clean (6264 bytes), next rec_no=29676
+2026-12-16T09:36:34.747Z INFO  store_bench[143782] [SIMULATED] store open: seg-0000000044.log clean (62240 bytes), next rec_no=30252
+2026-12-16T09:36:34.749Z INFO  store_bench[143782] [SIMULATED] store recovery: rec_no 30220..30251 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:34.749Z INFO  store_bench[143782] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=30252 fsyncs=1+0 bytes=40
+2026-12-16T09:36:34.780Z INFO  store_bench[143784] [SIMULATED] store open: seg-0000000044.log clean (62280 bytes), next rec_no=30252
+2026-12-16T09:36:34.800Z INFO  store_bench[143784] [SIMULATED] store retention: deleted seg-0000000037.log
+2026-12-16T09:36:35.136Z INFO  store_bench[143784] [SIMULATED] store retention: deleted seg-0000000038.log
+2026-12-16T09:36:35.473Z INFO  store_bench[143784] [SIMULATED] store retention: deleted seg-0000000039.log
+2026-12-16T09:36:35.604Z INFO  store_bench[143796] [SIMULATED] store open: seg-0000000047.log clean (24896 bytes), next rec_no=31887
+2026-12-16T09:36:35.605Z INFO  store_bench[143796] [SIMULATED] store recovery: rec_no 31855..31886 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:35.605Z INFO  store_bench[143796] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=31887 fsyncs=1+0 bytes=40
+2026-12-16T09:36:35.640Z INFO  store_bench[143798] [SIMULATED] store open: seg-0000000047.log clean (24936 bytes), next rec_no=31887
+2026-12-16T09:36:35.852Z INFO  store_bench[143798] [SIMULATED] store retention: deleted seg-0000000040.log
+2026-12-16T09:36:36.037Z INFO  store_bench[143800] [SIMULATED] store open: seg-0000000048.log clean (34232 bytes), next rec_no=32656
+2026-12-16T09:36:36.039Z INFO  store_bench[143800] [SIMULATED] store recovery: rec_no 32624..32655 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:36.039Z INFO  store_bench[143800] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=32656 fsyncs=1+0 bytes=40
+2026-12-16T09:36:36.072Z INFO  store_bench[143804] [SIMULATED] store open: seg-0000000048.log clean (34272 bytes), next rec_no=32656
+2026-12-16T09:36:36.236Z INFO  store_bench[143804] [SIMULATED] store retention: deleted seg-0000000041.log
+2026-12-16T09:36:36.481Z INFO  store_bench[143805] [SIMULATED] store open: seg-0000000049.log clean (46680 bytes), next rec_no=33457
+2026-12-16T09:36:36.483Z INFO  store_bench[143805] [SIMULATED] store recovery: rec_no 33425..33456 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:36.483Z INFO  store_bench[143805] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=33457 fsyncs=1+0 bytes=40
+2026-12-16T09:36:36.518Z INFO  store_bench[143807] [SIMULATED] store open: seg-0000000049.log clean (46720 bytes), next rec_no=33457
+2026-12-16T09:36:36.618Z INFO  store_bench[143807] [SIMULATED] store retention: deleted seg-0000000042.log
+2026-12-16T09:36:36.954Z INFO  store_bench[143807] [SIMULATED] store retention: deleted seg-0000000043.log
+2026-12-16T09:36:37.078Z INFO  store_bench[143808] [SIMULATED] store open: seg-0000000051.log clean (21784 bytes), next rec_no=34547
+2026-12-16T09:36:37.080Z INFO  store_bench[143808] [SIMULATED] store recovery: rec_no 34515..34546 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:37.080Z INFO  store_bench[143808] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=34547 fsyncs=1+0 bytes=40
+2026-12-16T09:36:37.113Z INFO  store_bench[143810] [SIMULATED] store open: seg-0000000051.log clean (21824 bytes), next rec_no=34547
+2026-12-16T09:36:37.341Z INFO  store_bench[143810] [SIMULATED] store retention: deleted seg-0000000044.log
+2026-12-16T09:36:37.678Z INFO  store_bench[143810] [SIMULATED] store retention: deleted seg-0000000045.log
+2026-12-16T09:36:37.897Z INFO  store_bench[143811] [SIMULATED] store open: seg-0000000053.log clean (40456 bytes), next rec_no=36085
+2026-12-16T09:36:37.899Z INFO  store_bench[143811] [SIMULATED] store recovery: rec_no 36053..36084 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:37.899Z INFO  store_bench[143811] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=36085 fsyncs=1+0 bytes=40
+2026-12-16T09:36:37.940Z INFO  store_bench[143813] [SIMULATED] store open: seg-0000000053.log clean (40496 bytes), next rec_no=36085
+2026-12-16T09:36:38.072Z INFO  store_bench[143813] [SIMULATED] store retention: deleted seg-0000000046.log
+2026-12-16T09:36:38.407Z INFO  store_bench[143813] [SIMULATED] store retention: deleted seg-0000000047.log
+2026-12-16T09:36:38.621Z INFO  store_bench[143814] [SIMULATED] store open: seg-0000000055.log clean (40456 bytes), next rec_no=37431
+2026-12-16T09:36:38.623Z INFO  store_bench[143814] [SIMULATED] store recovery: rec_no 37399..37430 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:38.623Z INFO  store_bench[143814] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=37431 fsyncs=1+0 bytes=40
+2026-12-16T09:36:38.657Z INFO  store_bench[143816] [SIMULATED] store open: seg-0000000055.log clean (40496 bytes), next rec_no=37431
+2026-12-16T09:36:38.789Z INFO  store_bench[143816] [SIMULATED] store retention: deleted seg-0000000048.log
+2026-12-16T09:36:39.125Z INFO  store_bench[143816] [SIMULATED] store retention: deleted seg-0000000049.log
+2026-12-16T09:36:39.462Z INFO  store_bench[143816] [SIMULATED] store retention: deleted seg-0000000050.log
+2026-12-16T09:36:39.525Z INFO  store_bench[143817] [SIMULATED] store open: seg-0000000058.log clean (9336 bytes), next rec_no=39130
+2026-12-16T09:36:39.527Z INFO  store_bench[143817] [SIMULATED] store recovery: rec_no 39098..39129 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:39.527Z INFO  store_bench[143817] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=39130 fsyncs=1+0 bytes=40
+2026-12-16T09:36:39.554Z INFO  store_bench[143819] [SIMULATED] store open: seg-0000000058.log clean (9376 bytes), next rec_no=39130
+2026-12-16T09:36:39.847Z INFO  store_bench[143819] [SIMULATED] store retention: deleted seg-0000000051.log
+2026-12-16T09:36:40.183Z INFO  store_bench[143819] [SIMULATED] store retention: deleted seg-0000000052.log
+2026-12-16T09:36:40.479Z INFO  store_bench[143820] [SIMULATED] store open: seg-0000000060.log clean (56016 bytes), next rec_no=40956
+2026-12-16T09:36:40.480Z INFO  store_bench[143820] [SIMULATED] store recovery: rec_no 40924..40955 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:40.480Z INFO  store_bench[143820] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=40956 fsyncs=1+0 bytes=40
+2026-12-16T09:36:40.517Z INFO  store_bench[143822] [SIMULATED] store open: seg-0000000060.log clean (56056 bytes), next rec_no=40956
+2026-12-16T09:36:40.569Z INFO  store_bench[143822] [SIMULATED] store retention: deleted seg-0000000053.log
+2026-12-16T09:36:40.905Z INFO  store_bench[143822] [SIMULATED] store retention: deleted seg-0000000054.log
+2026-12-16T09:36:41.242Z INFO  store_bench[143822] [SIMULATED] store retention: deleted seg-0000000055.log
+2026-12-16T09:36:41.360Z INFO  store_bench[143824] [SIMULATED] store open: seg-0000000063.log clean (21784 bytes), next rec_no=42623
+2026-12-16T09:36:41.361Z INFO  store_bench[143824] [SIMULATED] store recovery: rec_no 42591..42622 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:41.361Z INFO  store_bench[143824] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=42623 fsyncs=1+0 bytes=40
+2026-12-16T09:36:41.392Z INFO  store_bench[143826] [SIMULATED] store open: seg-0000000063.log clean (21824 bytes), next rec_no=42623
+2026-12-16T09:36:41.620Z INFO  store_bench[143826] [SIMULATED] store retention: deleted seg-0000000056.log
+2026-12-16T09:36:41.957Z INFO  store_bench[143826] [SIMULATED] store retention: deleted seg-0000000057.log
+2026-12-16T09:36:42.293Z INFO  store_bench[143826] [SIMULATED] store retention: deleted seg-0000000058.log
+2026-12-16T09:36:42.359Z INFO  store_bench[143827] [SIMULATED] store open: seg-0000000066.log clean (12448 bytes), next rec_no=44546
+2026-12-16T09:36:42.360Z INFO  store_bench[143827] [SIMULATED] store recovery: rec_no 44514..44545 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:42.360Z INFO  store_bench[143827] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=44546 fsyncs=1+0 bytes=40
+2026-12-16T09:36:42.392Z INFO  store_bench[143829] [SIMULATED] store open: seg-0000000066.log clean (12488 bytes), next rec_no=44546
+2026-12-16T09:36:42.668Z INFO  store_bench[143829] [SIMULATED] store retention: deleted seg-0000000059.log
+2026-12-16T09:36:42.789Z INFO  store_bench[143830] [SIMULATED] store open: seg-0000000067.log clean (21784 bytes), next rec_no=45315
+2026-12-16T09:36:42.791Z INFO  store_bench[143830] [SIMULATED] store recovery: rec_no 45283..45314 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:42.791Z INFO  store_bench[143830] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=45315 fsyncs=1+0 bytes=40
+2026-12-16T09:36:42.822Z INFO  store_bench[143832] [SIMULATED] store open: seg-0000000067.log clean (21824 bytes), next rec_no=45315
+2026-12-16T09:36:43.050Z INFO  store_bench[143832] [SIMULATED] store retention: deleted seg-0000000060.log
+2026-12-16T09:36:43.351Z INFO  store_bench[143833] [SIMULATED] store open: seg-0000000068.log clean (56016 bytes), next rec_no=46340
+2026-12-16T09:36:43.354Z INFO  store_bench[143833] [SIMULATED] store recovery: rec_no 46308..46339 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:43.354Z INFO  store_bench[143833] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=46340 fsyncs=1+0 bytes=40
+2026-12-16T09:36:43.390Z INFO  store_bench[143835] [SIMULATED] store open: seg-0000000068.log clean (56056 bytes), next rec_no=46340
+2026-12-16T09:36:43.443Z INFO  store_bench[143835] [SIMULATED] store retention: deleted seg-0000000061.log
+2026-12-16T09:36:43.780Z INFO  store_bench[143835] [SIMULATED] store retention: deleted seg-0000000062.log
+2026-12-16T09:36:44.116Z INFO  store_bench[143835] [SIMULATED] store retention: deleted seg-0000000063.log
+2026-12-16T09:36:44.367Z INFO  store_bench[143836] [SIMULATED] store open: seg-0000000071.log clean (46680 bytes), next rec_no=48263
+2026-12-16T09:36:44.369Z INFO  store_bench[143836] [SIMULATED] store recovery: rec_no 48231..48262 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:44.370Z INFO  store_bench[143836] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=48263 fsyncs=1+0 bytes=40
+2026-12-16T09:36:44.402Z INFO  store_bench[143838] [SIMULATED] store open: seg-0000000071.log clean (46720 bytes), next rec_no=48263
+2026-12-16T09:36:44.503Z INFO  store_bench[143838] [SIMULATED] store retention: deleted seg-0000000064.log
+2026-12-16T09:36:44.565Z INFO  store_bench[143839] [SIMULATED] store open: seg-0000000072.log clean (9336 bytes), next rec_no=48552
+2026-12-16T09:36:44.567Z INFO  store_bench[143839] [SIMULATED] store recovery: rec_no 48520..48551 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:44.567Z INFO  store_bench[143839] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=48552 fsyncs=1+0 bytes=40
+2026-12-16T09:36:44.599Z INFO  store_bench[143841] [SIMULATED] store open: seg-0000000072.log clean (9376 bytes), next rec_no=48552
+2026-12-16T09:36:44.743Z INFO  store_bench[143842] [SIMULATED] store open: seg-0000000072.log clean (34232 bytes), next rec_no=48808
+2026-12-16T09:36:44.745Z INFO  store_bench[143842] [SIMULATED] store recovery: rec_no 48776..48807 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:44.745Z INFO  store_bench[143842] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=48808 fsyncs=1+0 bytes=40
+2026-12-16T09:36:44.777Z INFO  store_bench[143844] [SIMULATED] store open: seg-0000000072.log clean (34272 bytes), next rec_no=48808
+2026-12-16T09:36:44.942Z INFO  store_bench[143844] [SIMULATED] store retention: deleted seg-0000000065.log
+2026-12-16T09:36:45.278Z INFO  store_bench[143844] [SIMULATED] store retention: deleted seg-0000000066.log
+2026-12-16T09:36:45.614Z INFO  store_bench[143844] [SIMULATED] store retention: deleted seg-0000000067.log
+2026-12-16T09:36:45.664Z INFO  store_bench[143845] [SIMULATED] store open: seg-0000000075.log clean (9336 bytes), next rec_no=50571
+2026-12-16T09:36:45.666Z INFO  store_bench[143845] [SIMULATED] store recovery: rec_no 50539..50570 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:45.666Z INFO  store_bench[143845] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=50571 fsyncs=1+0 bytes=40
+2026-12-16T09:36:45.699Z INFO  store_bench[143847] [SIMULATED] store open: seg-0000000075.log clean (9376 bytes), next rec_no=50571
+2026-12-16T09:36:45.992Z INFO  store_bench[143847] [SIMULATED] store retention: deleted seg-0000000068.log
+2026-12-16T09:36:46.328Z INFO  store_bench[143847] [SIMULATED] store retention: deleted seg-0000000069.log
+2026-12-16T09:36:46.667Z INFO  store_bench[143848] [SIMULATED] store open: seg-0000000077.log clean (65352 bytes), next rec_no=52493
+2026-12-16T09:36:46.668Z INFO  store_bench[143848] [SIMULATED] store recovery: rec_no 52461..52492 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:46.668Z INFO  store_bench[143848] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=52493 fsyncs=1+0 bytes=40
+2026-12-16T09:36:46.715Z INFO  store_bench[143850] [SIMULATED] store open: seg-0000000077.log clean (65392 bytes), next rec_no=52493
+2026-12-16T09:36:46.719Z INFO  store_bench[143850] [SIMULATED] store retention: deleted seg-0000000070.log
+2026-12-16T09:36:47.055Z INFO  store_bench[143850] [SIMULATED] store retention: deleted seg-0000000071.log
+2026-12-16T09:36:47.271Z INFO  store_bench[143851] [SIMULATED] store open: seg-0000000079.log clean (40456 bytes), next rec_no=53583
+2026-12-16T09:36:47.272Z INFO  store_bench[143851] [SIMULATED] store recovery: rec_no 53551..53582 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:47.272Z INFO  store_bench[143851] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=53583 fsyncs=1+0 bytes=40
+2026-12-16T09:36:47.301Z INFO  store_bench[143853] [SIMULATED] store open: seg-0000000079.log clean (40496 bytes), next rec_no=53583
+2026-12-16T09:36:47.433Z INFO  store_bench[143853] [SIMULATED] store retention: deleted seg-0000000072.log
+2026-12-16T09:36:47.770Z INFO  store_bench[143853] [SIMULATED] store retention: deleted seg-0000000073.log
+2026-12-16T09:36:47.867Z INFO  store_bench[143857] [SIMULATED] store open: seg-0000000081.log clean (18672 bytes), next rec_no=54705
+2026-12-16T09:36:47.868Z INFO  store_bench[143857] [SIMULATED] store recovery: rec_no 54673..54704 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:47.868Z INFO  store_bench[143857] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=54705 fsyncs=1+0 bytes=40
+2026-12-16T09:36:47.900Z INFO  store_bench[143859] [SIMULATED] store open: seg-0000000081.log clean (18712 bytes), next rec_no=54705
+2026-12-16T09:36:47.967Z INFO  store_bench[143860] [SIMULATED] store open: seg-0000000081.log clean (28008 bytes), next rec_no=54801
+2026-12-16T09:36:47.969Z INFO  store_bench[143860] [SIMULATED] store recovery: rec_no 54769..54800 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:47.969Z INFO  store_bench[143860] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=54801 fsyncs=1+0 bytes=40
+2026-12-16T09:36:47.997Z INFO  store_bench[143862] [SIMULATED] store open: seg-0000000081.log clean (28048 bytes), next rec_no=54801
+2026-12-16T09:36:48.193Z INFO  store_bench[143862] [SIMULATED] store retention: deleted seg-0000000074.log
+2026-12-16T09:36:48.530Z INFO  store_bench[143862] [SIMULATED] store retention: deleted seg-0000000075.log
+2026-12-16T09:36:48.865Z INFO  store_bench[143862] [SIMULATED] store retention: deleted seg-0000000076.log
+2026-12-16T09:36:48.910Z INFO  store_bench[143863] [SIMULATED] store open: seg-0000000084.log clean (6224 bytes), next rec_no=56596
+2026-12-16T09:36:48.912Z INFO  store_bench[143863] [SIMULATED] store recovery: rec_no 56564..56595 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:48.912Z INFO  store_bench[143863] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=56596 fsyncs=1+0 bytes=40
+2026-12-16T09:36:48.936Z INFO  store_bench[143865] [SIMULATED] store open: seg-0000000084.log clean (6264 bytes), next rec_no=56596
+2026-12-16T09:36:49.244Z INFO  store_bench[143865] [SIMULATED] store retention: deleted seg-0000000077.log
+2026-12-16T09:36:49.580Z INFO  store_bench[143865] [SIMULATED] store retention: deleted seg-0000000078.log
+2026-12-16T09:36:49.830Z INFO  store_bench[143866] [SIMULATED] store open: seg-0000000086.log clean (46680 bytes), next rec_no=58358
+2026-12-16T09:36:49.832Z INFO  store_bench[143866] [SIMULATED] store recovery: rec_no 58326..58357 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:49.832Z INFO  store_bench[143866] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=58358 fsyncs=1+0 bytes=40
+2026-12-16T09:36:49.859Z INFO  store_bench[143868] [SIMULATED] store open: seg-0000000086.log clean (46720 bytes), next rec_no=58358
+2026-12-16T09:36:49.958Z INFO  store_bench[143868] [SIMULATED] store retention: deleted seg-0000000079.log
+2026-12-16T09:36:50.295Z INFO  store_bench[143868] [SIMULATED] store retention: deleted seg-0000000080.log
+2026-12-16T09:36:50.632Z INFO  store_bench[143868] [SIMULATED] store retention: deleted seg-0000000081.log
+2026-12-16T09:36:50.783Z INFO  store_bench[143869] [SIMULATED] store open: seg-0000000089.log clean (28008 bytes), next rec_no=60185
+2026-12-16T09:36:50.784Z INFO  store_bench[143869] [SIMULATED] store recovery: rec_no 60153..60184 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:50.785Z INFO  store_bench[143869] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=60185 fsyncs=1+0 bytes=40
+2026-12-16T09:36:50.818Z INFO  store_bench[143871] [SIMULATED] store open: seg-0000000089.log clean (28048 bytes), next rec_no=60185
+2026-12-16T09:36:51.014Z INFO  store_bench[143871] [SIMULATED] store retention: deleted seg-0000000082.log
+2026-12-16T09:36:51.231Z INFO  store_bench[143876] [SIMULATED] store open: seg-0000000090.log clean (40456 bytes), next rec_no=60986
+2026-12-16T09:36:51.233Z INFO  store_bench[143876] [SIMULATED] store recovery: rec_no 60954..60985 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:51.233Z INFO  store_bench[143876] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=60986 fsyncs=1+0 bytes=40
+2026-12-16T09:36:51.263Z INFO  store_bench[143878] [SIMULATED] store open: seg-0000000090.log clean (40496 bytes), next rec_no=60986
+2026-12-16T09:36:51.395Z INFO  store_bench[143878] [SIMULATED] store retention: deleted seg-0000000083.log
+2026-12-16T09:36:51.573Z INFO  store_bench[143879] [SIMULATED] store open: seg-0000000091.log clean (34232 bytes), next rec_no=61595
+2026-12-16T09:36:51.574Z INFO  store_bench[143879] [SIMULATED] store recovery: rec_no 61563..61594 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:51.574Z INFO  store_bench[143879] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=61595 fsyncs=1+0 bytes=40
+2026-12-16T09:36:51.602Z INFO  store_bench[143881] [SIMULATED] store open: seg-0000000091.log clean (34272 bytes), next rec_no=61595
+2026-12-16T09:36:51.767Z INFO  store_bench[143881] [SIMULATED] store retention: deleted seg-0000000084.log
+2026-12-16T09:36:52.103Z INFO  store_bench[143881] [SIMULATED] store retention: deleted seg-0000000085.log
+2026-12-16T09:36:52.439Z INFO  store_bench[143881] [SIMULATED] store retention: deleted seg-0000000086.log
+2026-12-16T09:36:52.496Z INFO  store_bench[143882] [SIMULATED] store open: seg-0000000094.log clean (9336 bytes), next rec_no=63358
+2026-12-16T09:36:52.498Z INFO  store_bench[143882] [SIMULATED] store recovery: rec_no 63326..63357 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:52.498Z INFO  store_bench[143882] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=63358 fsyncs=1+0 bytes=40
+2026-12-16T09:36:52.532Z INFO  store_bench[143884] [SIMULATED] store open: seg-0000000094.log clean (9376 bytes), next rec_no=63358
+2026-12-16T09:36:52.824Z INFO  store_bench[143884] [SIMULATED] store retention: deleted seg-0000000087.log
+2026-12-16T09:36:53.161Z INFO  store_bench[143884] [SIMULATED] store retention: deleted seg-0000000088.log
+2026-12-16T09:36:53.393Z INFO  store_bench[143885] [SIMULATED] store open: seg-0000000096.log clean (43568 bytes), next rec_no=65056
+2026-12-16T09:36:53.394Z INFO  store_bench[143885] [SIMULATED] store recovery: rec_no 65024..65055 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:53.394Z INFO  store_bench[143885] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=65056 fsyncs=1+0 bytes=40
+2026-12-16T09:36:53.430Z INFO  store_bench[143887] [SIMULATED] store open: seg-0000000096.log clean (43608 bytes), next rec_no=65056
+2026-12-16T09:36:53.546Z INFO  store_bench[143887] [SIMULATED] store retention: deleted seg-0000000089.log
+2026-12-16T09:36:53.883Z INFO  store_bench[143887] [SIMULATED] store retention: deleted seg-0000000090.log
+2026-12-16T09:36:54.218Z INFO  store_bench[143887] [SIMULATED] store retention: deleted seg-0000000091.log
+2026-12-16T09:36:54.357Z INFO  store_bench[143888] [SIMULATED] store open: seg-0000000099.log clean (24896 bytes), next rec_no=66883
+2026-12-16T09:36:54.360Z INFO  store_bench[143888] [SIMULATED] store recovery: rec_no 66851..66882 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:54.360Z INFO  store_bench[143888] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=66883 fsyncs=1+0 bytes=40
+2026-12-16T09:36:54.393Z INFO  store_bench[143890] [SIMULATED] store open: seg-0000000099.log clean (24936 bytes), next rec_no=66883
+2026-12-16T09:36:54.605Z INFO  store_bench[143890] [SIMULATED] store retention: deleted seg-0000000092.log
+2026-12-16T09:36:54.921Z INFO  store_bench[143891] [SIMULATED] store open: seg-0000000100.log clean (59128 bytes), next rec_no=67908
+2026-12-16T09:36:54.923Z INFO  store_bench[143891] [SIMULATED] store recovery: rec_no 67876..67907 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:54.923Z INFO  store_bench[143891] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=67908 fsyncs=1+0 bytes=40
+2026-12-16T09:36:54.957Z INFO  store_bench[143893] [SIMULATED] store open: seg-0000000100.log clean (59168 bytes), next rec_no=67908
+2026-12-16T09:36:54.994Z INFO  store_bench[143893] [SIMULATED] store retention: deleted seg-0000000093.log
+2026-12-16T09:36:55.330Z INFO  store_bench[143893] [SIMULATED] store retention: deleted seg-0000000094.log
+2026-12-16T09:36:55.667Z INFO  store_bench[143893] [SIMULATED] store retention: deleted seg-0000000095.log
+2026-12-16T09:36:55.816Z INFO  store_bench[143894] [SIMULATED] store open: seg-0000000103.log clean (28008 bytes), next rec_no=69607
+2026-12-16T09:36:55.817Z INFO  store_bench[143894] [SIMULATED] store recovery: rec_no 69575..69606 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:55.818Z INFO  store_bench[143894] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=69607 fsyncs=1+0 bytes=40
+2026-12-16T09:36:55.854Z INFO  store_bench[143896] [SIMULATED] store open: seg-0000000103.log clean (28048 bytes), next rec_no=69607
+2026-12-16T09:36:56.051Z INFO  store_bench[143896] [SIMULATED] store retention: deleted seg-0000000096.log
+2026-12-16T09:36:56.387Z INFO  store_bench[143896] [SIMULATED] store retention: deleted seg-0000000097.log
+2026-12-16T09:36:56.457Z INFO  store_bench[143897] [SIMULATED] store open: seg-0000000105.log clean (12448 bytes), next rec_no=70793
+2026-12-16T09:36:56.458Z INFO  store_bench[143897] [SIMULATED] store recovery: rec_no 70761..70792 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:56.458Z INFO  store_bench[143897] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=70793 fsyncs=1+0 bytes=40
+2026-12-16T09:36:56.490Z INFO  store_bench[143899] [SIMULATED] store open: seg-0000000105.log clean (12488 bytes), next rec_no=70793
+2026-12-16T09:36:56.561Z INFO  store_bench[143900] [SIMULATED] store open: seg-0000000105.log clean (24896 bytes), next rec_no=70921
+2026-12-16T09:36:56.562Z INFO  store_bench[143900] [SIMULATED] store recovery: rec_no 70889..70920 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:56.562Z INFO  store_bench[143900] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=70921 fsyncs=1+0 bytes=40
+2026-12-16T09:36:56.593Z INFO  store_bench[143902] [SIMULATED] store open: seg-0000000105.log clean (24936 bytes), next rec_no=70921
+2026-12-16T09:36:56.657Z INFO  store_bench[143903] [SIMULATED] store open: seg-0000000105.log clean (34232 bytes), next rec_no=71017
+2026-12-16T09:36:56.659Z INFO  store_bench[143903] [SIMULATED] store recovery: rec_no 70985..71016 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:56.659Z INFO  store_bench[143903] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=71017 fsyncs=1+0 bytes=40
+2026-12-16T09:36:56.690Z INFO  store_bench[143905] [SIMULATED] store open: seg-0000000105.log clean (34272 bytes), next rec_no=71017
+2026-12-16T09:36:56.855Z INFO  store_bench[143905] [SIMULATED] store retention: deleted seg-0000000098.log
+2026-12-16T09:36:57.191Z INFO  store_bench[143905] [SIMULATED] store retention: deleted seg-0000000099.log
+2026-12-16T09:36:57.383Z INFO  store_bench[143906] [SIMULATED] store open: seg-0000000107.log clean (34232 bytes), next rec_no=72363
+2026-12-16T09:36:57.385Z INFO  store_bench[143906] [SIMULATED] store recovery: rec_no 72331..72362 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:57.385Z INFO  store_bench[143906] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=72363 fsyncs=1+0 bytes=40
+2026-12-16T09:36:57.428Z INFO  store_bench[143908] [SIMULATED] store open: seg-0000000107.log clean (34272 bytes), next rec_no=72363
+2026-12-16T09:36:57.591Z INFO  store_bench[143908] [SIMULATED] store retention: deleted seg-0000000100.log
+2026-12-16T09:36:57.928Z INFO  store_bench[143908] [SIMULATED] store retention: deleted seg-0000000101.log
+2026-12-16T09:36:57.970Z INFO  store_bench[143909] [SIMULATED] store open: seg-0000000109.log clean (6224 bytes), next rec_no=73421
+2026-12-16T09:36:57.972Z INFO  store_bench[143909] [SIMULATED] store recovery: rec_no 73389..73420 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:57.972Z INFO  store_bench[143909] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=73421 fsyncs=1+0 bytes=40
+2026-12-16T09:36:58.003Z INFO  store_bench[143911] [SIMULATED] store open: seg-0000000109.log clean (6264 bytes), next rec_no=73421
+2026-12-16T09:36:58.121Z INFO  store_bench[143912] [SIMULATED] store open: seg-0000000109.log clean (28008 bytes), next rec_no=73645
+2026-12-16T09:36:58.122Z INFO  store_bench[143912] [SIMULATED] store recovery: rec_no 73613..73644 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:58.122Z INFO  store_bench[143912] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=73645 fsyncs=1+0 bytes=40
+2026-12-16T09:36:58.157Z INFO  store_bench[143914] [SIMULATED] store open: seg-0000000109.log clean (28048 bytes), next rec_no=73645
+2026-12-16T09:36:58.353Z INFO  store_bench[143914] [SIMULATED] store retention: deleted seg-0000000102.log
+2026-12-16T09:36:58.379Z INFO  store_bench[143915] [SIMULATED] store open: seg-0000000110.log clean (3112 bytes), next rec_no=74062
+2026-12-16T09:36:58.382Z INFO  store_bench[143915] [SIMULATED] store recovery: rec_no 74030..74061 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:58.382Z INFO  store_bench[143915] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=74062 fsyncs=1+0 bytes=40
+2026-12-16T09:36:58.415Z INFO  store_bench[143917] [SIMULATED] store open: seg-0000000110.log clean (3152 bytes), next rec_no=74062
+2026-12-16T09:36:58.739Z INFO  store_bench[143917] [SIMULATED] store retention: deleted seg-0000000103.log
+2026-12-16T09:36:59.076Z INFO  store_bench[143917] [SIMULATED] store retention: deleted seg-0000000104.log
+2026-12-16T09:36:59.279Z INFO  store_bench[143918] [SIMULATED] store open: seg-0000000112.log clean (37344 bytes), next rec_no=75760
+2026-12-16T09:36:59.281Z INFO  store_bench[143918] [SIMULATED] store recovery: rec_no 75728..75759 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:59.281Z INFO  store_bench[143918] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=75760 fsyncs=1+0 bytes=40
+2026-12-16T09:36:59.316Z INFO  store_bench[143920] [SIMULATED] store open: seg-0000000112.log clean (37384 bytes), next rec_no=75760
+2026-12-16T09:36:59.464Z INFO  store_bench[143920] [SIMULATED] store retention: deleted seg-0000000105.log
+2026-12-16T09:36:59.703Z INFO  store_bench[143921] [SIMULATED] store open: seg-0000000113.log clean (43568 bytes), next rec_no=76497
+2026-12-16T09:36:59.705Z INFO  store_bench[143921] [SIMULATED] store recovery: rec_no 76465..76496 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:59.705Z INFO  store_bench[143921] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=76497 fsyncs=1+0 bytes=40
+2026-12-16T09:36:59.737Z INFO  store_bench[143923] [SIMULATED] store open: seg-0000000113.log clean (43608 bytes), next rec_no=76497
+2026-12-16T09:36:59.854Z INFO  store_bench[143923] [SIMULATED] store retention: deleted seg-0000000106.log
+2026-12-16T09:36:59.969Z INFO  store_bench[143924] [SIMULATED] store open: seg-0000000114.log clean (21784 bytes), next rec_no=76946
+2026-12-16T09:36:59.971Z INFO  store_bench[143924] [SIMULATED] store recovery: rec_no 76914..76945 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:36:59.971Z INFO  store_bench[143924] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=76946 fsyncs=1+0 bytes=40
+2026-12-16T09:37:00.004Z INFO  store_bench[143926] [SIMULATED] store open: seg-0000000114.log clean (21824 bytes), next rec_no=76946
+2026-12-16T09:37:00.171Z INFO  store_bench[143927] [SIMULATED] store open: seg-0000000114.log clean (52904 bytes), next rec_no=77266
+2026-12-16T09:37:00.172Z INFO  store_bench[143927] [SIMULATED] store recovery: rec_no 77234..77265 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:00.172Z INFO  store_bench[143927] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=77266 fsyncs=1+0 bytes=40
+2026-12-16T09:37:00.205Z INFO  store_bench[143929] [SIMULATED] store open: seg-0000000114.log clean (52944 bytes), next rec_no=77266
+2026-12-16T09:37:00.273Z INFO  store_bench[143929] [SIMULATED] store retention: deleted seg-0000000107.log
+2026-12-16T09:37:00.609Z INFO  store_bench[143929] [SIMULATED] store retention: deleted seg-0000000108.log
+2026-12-16T09:37:00.945Z INFO  store_bench[143929] [SIMULATED] store retention: deleted seg-0000000109.log
+2026-12-16T09:37:01.071Z INFO  store_bench[143934] [SIMULATED] store open: seg-0000000117.log clean (21784 bytes), next rec_no=78965
+2026-12-16T09:37:01.073Z INFO  store_bench[143934] [SIMULATED] store recovery: rec_no 78933..78964 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:01.073Z INFO  store_bench[143934] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=78965 fsyncs=1+0 bytes=40
+2026-12-16T09:37:01.107Z INFO  store_bench[143936] [SIMULATED] store open: seg-0000000117.log clean (21824 bytes), next rec_no=78965
+2026-12-16T09:37:01.335Z INFO  store_bench[143936] [SIMULATED] store retention: deleted seg-0000000110.log
+2026-12-16T09:37:01.352Z INFO  store_bench[143937] [SIMULATED] store open: seg-0000000118.log clean (3112 bytes), next rec_no=79446
+2026-12-16T09:37:01.353Z INFO  store_bench[143937] [SIMULATED] store recovery: rec_no 79414..79445 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:01.353Z INFO  store_bench[143937] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=79446 fsyncs=1+0 bytes=40
+2026-12-16T09:37:01.382Z INFO  store_bench[143939] [SIMULATED] store open: seg-0000000118.log clean (3152 bytes), next rec_no=79446
+2026-12-16T09:37:01.707Z INFO  store_bench[143939] [SIMULATED] store retention: deleted seg-0000000111.log
+2026-12-16T09:37:02.043Z INFO  store_bench[143939] [SIMULATED] store retention: deleted seg-0000000112.log
+2026-12-16T09:37:02.161Z INFO  store_bench[143940] [SIMULATED] store open: seg-0000000120.log clean (21784 bytes), next rec_no=80984
+2026-12-16T09:37:02.162Z INFO  store_bench[143940] [SIMULATED] store recovery: rec_no 80952..80983 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:02.162Z INFO  store_bench[143940] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=80984 fsyncs=1+0 bytes=40
+2026-12-16T09:37:02.190Z INFO  store_bench[143942] [SIMULATED] store open: seg-0000000120.log clean (21824 bytes), next rec_no=80984
+2026-12-16T09:37:02.418Z INFO  store_bench[143942] [SIMULATED] store retention: deleted seg-0000000113.log
+2026-12-16T09:37:02.755Z INFO  store_bench[143942] [SIMULATED] store retention: deleted seg-0000000114.log
+2026-12-16T09:37:02.978Z INFO  store_bench[143943] [SIMULATED] store open: seg-0000000122.log clean (40456 bytes), next rec_no=82522
+2026-12-16T09:37:02.980Z INFO  store_bench[143943] [SIMULATED] store recovery: rec_no 82490..82521 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:02.981Z INFO  store_bench[143943] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=82522 fsyncs=1+0 bytes=40
+2026-12-16T09:37:03.013Z INFO  store_bench[143945] [SIMULATED] store open: seg-0000000122.log clean (40496 bytes), next rec_no=82522
+2026-12-16T09:37:03.145Z INFO  store_bench[143945] [SIMULATED] store retention: deleted seg-0000000115.log
+2026-12-16T09:37:03.165Z INFO  store_bench[143946] [SIMULATED] store open: seg-0000000123.log clean (3112 bytes), next rec_no=82811
+2026-12-16T09:37:03.166Z INFO  store_bench[143946] [SIMULATED] store recovery: rec_no 82779..82810 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:03.166Z INFO  store_bench[143946] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=82811 fsyncs=1+0 bytes=40
+2026-12-16T09:37:03.196Z INFO  store_bench[143948] [SIMULATED] store open: seg-0000000123.log clean (3152 bytes), next rec_no=82811
+2026-12-16T09:37:03.520Z INFO  store_bench[143948] [SIMULATED] store retention: deleted seg-0000000116.log
+2026-12-16T09:37:03.701Z INFO  store_bench[143949] [SIMULATED] store open: seg-0000000124.log clean (34232 bytes), next rec_no=83804
+2026-12-16T09:37:03.703Z INFO  store_bench[143949] [SIMULATED] store recovery: rec_no 83772..83803 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:03.703Z INFO  store_bench[143949] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=83804 fsyncs=1+0 bytes=40
+2026-12-16T09:37:03.731Z INFO  store_bench[143951] [SIMULATED] store open: seg-0000000124.log clean (34272 bytes), next rec_no=83804
+2026-12-16T09:37:03.895Z INFO  store_bench[143951] [SIMULATED] store retention: deleted seg-0000000117.log
+2026-12-16T09:37:03.939Z INFO  store_bench[143952] [SIMULATED] store open: seg-0000000125.log clean (6224 bytes), next rec_no=84189
+2026-12-16T09:37:03.941Z INFO  store_bench[143952] [SIMULATED] store recovery: rec_no 84157..84188 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:03.941Z INFO  store_bench[143952] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=84189 fsyncs=1+0 bytes=40
+2026-12-16T09:37:03.974Z INFO  store_bench[143954] [SIMULATED] store open: seg-0000000125.log clean (6264 bytes), next rec_no=84189
+2026-12-16T09:37:04.282Z INFO  store_bench[143954] [SIMULATED] store retention: deleted seg-0000000118.log
+2026-12-16T09:37:04.502Z INFO  store_bench[143961] [SIMULATED] store open: seg-0000000126.log clean (40456 bytes), next rec_no=85214
+2026-12-16T09:37:04.504Z INFO  store_bench[143961] [SIMULATED] store recovery: rec_no 85182..85213 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:04.504Z INFO  store_bench[143961] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=85214 fsyncs=1+0 bytes=40
+2026-12-16T09:37:04.539Z INFO  store_bench[143963] [SIMULATED] store open: seg-0000000126.log clean (40496 bytes), next rec_no=85214
+2026-12-16T09:37:04.671Z INFO  store_bench[143963] [SIMULATED] store retention: deleted seg-0000000119.log
+2026-12-16T09:37:04.708Z INFO  store_bench[143964] [SIMULATED] store open: seg-0000000127.log clean (6224 bytes), next rec_no=85535
+2026-12-16T09:37:04.709Z INFO  store_bench[143964] [SIMULATED] store recovery: rec_no 85503..85534 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:04.710Z INFO  store_bench[143964] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=85535 fsyncs=1+0 bytes=40
+2026-12-16T09:37:04.742Z INFO  store_bench[143966] [SIMULATED] store open: seg-0000000127.log clean (6264 bytes), next rec_no=85535
+2026-12-16T09:37:04.797Z INFO  store_bench[143967] [SIMULATED] store open: seg-0000000127.log clean (15560 bytes), next rec_no=85631
+2026-12-16T09:37:04.799Z INFO  store_bench[143967] [SIMULATED] store recovery: rec_no 85599..85630 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:04.799Z INFO  store_bench[143967] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=85631 fsyncs=1+0 bytes=40
+2026-12-16T09:37:04.831Z INFO  store_bench[143969] [SIMULATED] store open: seg-0000000127.log clean (15600 bytes), next rec_no=85631
+2026-12-16T09:37:05.092Z INFO  store_bench[143969] [SIMULATED] store retention: deleted seg-0000000120.log
+2026-12-16T09:37:05.428Z INFO  store_bench[143969] [SIMULATED] store retention: deleted seg-0000000121.log
+2026-12-16T09:37:05.686Z INFO  store_bench[143970] [SIMULATED] store open: seg-0000000129.log clean (49792 bytes), next rec_no=87329
+2026-12-16T09:37:05.688Z INFO  store_bench[143970] [SIMULATED] store recovery: rec_no 87297..87328 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:05.688Z INFO  store_bench[143970] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=87329 fsyncs=1+0 bytes=40
+2026-12-16T09:37:05.718Z INFO  store_bench[143972] [SIMULATED] store open: seg-0000000129.log clean (49832 bytes), next rec_no=87329
+2026-12-16T09:37:05.802Z INFO  store_bench[143972] [SIMULATED] store retention: deleted seg-0000000122.log
+2026-12-16T09:37:05.971Z INFO  store_bench[143973] [SIMULATED] store open: seg-0000000130.log clean (31120 bytes), next rec_no=87810
+2026-12-16T09:37:05.974Z INFO  store_bench[143973] [SIMULATED] store recovery: rec_no 87778..87809 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:05.974Z INFO  store_bench[143973] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=87810 fsyncs=1+0 bytes=40
+2026-12-16T09:37:06.005Z INFO  store_bench[143975] [SIMULATED] store open: seg-0000000130.log clean (31160 bytes), next rec_no=87810
+2026-12-16T09:37:06.185Z INFO  store_bench[143975] [SIMULATED] store retention: deleted seg-0000000123.log
+2026-12-16T09:37:06.522Z INFO  store_bench[143975] [SIMULATED] store retention: deleted seg-0000000124.log
+2026-12-16T09:37:06.858Z INFO  store_bench[143975] [SIMULATED] store retention: deleted seg-0000000125.log
+2026-12-16T09:37:06.937Z INFO  store_bench[143976] [SIMULATED] store open: seg-0000000133.log clean (12448 bytes), next rec_no=89637
+2026-12-16T09:37:06.939Z INFO  store_bench[143976] [SIMULATED] store recovery: rec_no 89605..89636 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:06.939Z INFO  store_bench[143976] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=89637 fsyncs=1+0 bytes=40
+2026-12-16T09:37:06.973Z INFO  store_bench[143978] [SIMULATED] store open: seg-0000000133.log clean (12488 bytes), next rec_no=89637
+2026-12-16T09:37:07.258Z INFO  store_bench[143978] [SIMULATED] store retention: deleted seg-0000000126.log
+2026-12-16T09:37:07.586Z INFO  store_bench[143978] [SIMULATED] store retention: deleted seg-0000000127.log
+2026-12-16T09:37:07.641Z INFO  store_bench[143999] [SIMULATED] store open: seg-0000000135.log clean (9336 bytes), next rec_no=90951
+2026-12-16T09:37:07.642Z INFO  store_bench[143999] [SIMULATED] store recovery: rec_no 90919..90950 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:07.642Z INFO  store_bench[143999] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=90951 fsyncs=1+0 bytes=40
+2026-12-16T09:37:07.676Z INFO  store_bench[144001] [SIMULATED] store open: seg-0000000135.log clean (9376 bytes), next rec_no=90951
+2026-12-16T09:37:07.968Z INFO  store_bench[144001] [SIMULATED] store retention: deleted seg-0000000128.log
+2026-12-16T09:37:08.197Z INFO  store_bench[144002] [SIMULATED] store open: seg-0000000136.log clean (43568 bytes), next rec_no=91976
+2026-12-16T09:37:08.198Z INFO  store_bench[144002] [SIMULATED] store recovery: rec_no 91944..91975 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:08.198Z INFO  store_bench[144002] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=91976 fsyncs=1+0 bytes=40
+2026-12-16T09:37:08.229Z INFO  store_bench[144004] [SIMULATED] store open: seg-0000000136.log clean (43608 bytes), next rec_no=91976
+2026-12-16T09:37:08.344Z INFO  store_bench[144004] [SIMULATED] store retention: deleted seg-0000000129.log
+2026-12-16T09:37:08.681Z INFO  store_bench[144004] [SIMULATED] store retention: deleted seg-0000000130.log
+2026-12-16T09:37:09.018Z INFO  store_bench[144004] [SIMULATED] store retention: deleted seg-0000000131.log
+2026-12-16T09:37:09.051Z INFO  store_bench[144005] [SIMULATED] store open: seg-0000000139.log clean (6224 bytes), next rec_no=93611
+2026-12-16T09:37:09.052Z INFO  store_bench[144005] [SIMULATED] store recovery: rec_no 93579..93610 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:09.053Z INFO  store_bench[144005] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=93611 fsyncs=1+0 bytes=40
+2026-12-16T09:37:09.081Z INFO  store_bench[144007] [SIMULATED] store open: seg-0000000139.log clean (6264 bytes), next rec_no=93611
+2026-12-16T09:37:09.390Z INFO  store_bench[144007] [SIMULATED] store retention: deleted seg-0000000132.log
+2026-12-16T09:37:09.726Z INFO  store_bench[144007] [SIMULATED] store retention: deleted seg-0000000133.log
+2026-12-16T09:37:09.736Z INFO  store_bench[144008] [SIMULATED] store open: seg-0000000141.log clean (0 bytes), next rec_no=94893
+2026-12-16T09:37:09.737Z INFO  store_bench[144008] [SIMULATED] store recovery: rec_no 94892..94892 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:09.737Z INFO  store_bench[144008] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=94893 fsyncs=1+0 bytes=40
+2026-12-16T09:37:09.770Z INFO  store_bench[144010] [SIMULATED] store open: seg-0000000141.log clean (40 bytes), next rec_no=94893
+2026-12-16T09:37:10.111Z INFO  store_bench[144010] [SIMULATED] store retention: deleted seg-0000000134.log
+2026-12-16T09:37:10.157Z INFO  store_bench[144011] [SIMULATED] store open: seg-0000000142.log clean (6224 bytes), next rec_no=95630
+2026-12-16T09:37:10.159Z INFO  store_bench[144011] [SIMULATED] store recovery: rec_no 95598..95629 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:10.159Z INFO  store_bench[144011] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=95630 fsyncs=1+0 bytes=40
+2026-12-16T09:37:10.191Z INFO  store_bench[144013] [SIMULATED] store open: seg-0000000142.log clean (6264 bytes), next rec_no=95630
+2026-12-16T09:37:10.499Z INFO  store_bench[144013] [SIMULATED] store retention: deleted seg-0000000135.log
+2026-12-16T09:37:10.664Z INFO  store_bench[144014] [SIMULATED] store open: seg-0000000143.log clean (31120 bytes), next rec_no=96559
+2026-12-16T09:37:10.666Z INFO  store_bench[144014] [SIMULATED] store recovery: rec_no 96527..96558 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:10.666Z INFO  store_bench[144014] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=96559 fsyncs=1+0 bytes=40
+2026-12-16T09:37:10.694Z INFO  store_bench[144016] [SIMULATED] store open: seg-0000000143.log clean (31160 bytes), next rec_no=96559
+2026-12-16T09:37:10.875Z INFO  store_bench[144016] [SIMULATED] store retention: deleted seg-0000000136.log
+2026-12-16T09:37:11.210Z INFO  store_bench[144016] [SIMULATED] store retention: deleted seg-0000000137.log
+2026-12-16T09:37:11.217Z INFO  store_bench[144018] [SIMULATED] store open: seg-0000000145.log clean (0 bytes), next rec_no=97585
+2026-12-16T09:37:11.218Z INFO  store_bench[144018] [SIMULATED] store recovery: rec_no 97584..97584 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:11.218Z INFO  store_bench[144018] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=97585 fsyncs=1+0 bytes=40
+2026-12-16T09:37:11.248Z INFO  store_bench[144020] [SIMULATED] store open: seg-0000000145.log clean (40 bytes), next rec_no=97585
+2026-12-16T09:37:11.588Z INFO  store_bench[144020] [SIMULATED] store retention: deleted seg-0000000138.log
+2026-12-16T09:37:11.925Z INFO  store_bench[144020] [SIMULATED] store retention: deleted seg-0000000139.log
+2026-12-16T09:37:12.208Z INFO  store_bench[144021] [SIMULATED] store open: seg-0000000147.log clean (52904 bytes), next rec_no=99475
+2026-12-16T09:37:12.210Z INFO  store_bench[144021] [SIMULATED] store recovery: rec_no 99443..99474 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:12.210Z INFO  store_bench[144021] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=99475 fsyncs=1+0 bytes=40
+2026-12-16T09:37:12.245Z INFO  store_bench[144023] [SIMULATED] store open: seg-0000000147.log clean (52944 bytes), next rec_no=99475
+2026-12-16T09:37:12.312Z INFO  store_bench[144023] [SIMULATED] store retention: deleted seg-0000000140.log
+2026-12-16T09:37:12.649Z INFO  store_bench[144023] [SIMULATED] store retention: deleted seg-0000000141.log
+2026-12-16T09:37:12.986Z INFO  store_bench[144023] [SIMULATED] store retention: deleted seg-0000000142.log
+2026-12-16T09:37:13.153Z INFO  store_bench[144024] [SIMULATED] store open: seg-0000000150.log clean (31120 bytes), next rec_no=101270
+2026-12-16T09:37:13.155Z INFO  store_bench[144024] [SIMULATED] store recovery: rec_no 101238..101269 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:13.155Z INFO  store_bench[144024] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=101270 fsyncs=1+0 bytes=40
+2026-12-16T09:37:13.188Z INFO  store_bench[144026] [SIMULATED] store open: seg-0000000150.log clean (31160 bytes), next rec_no=101270
+2026-12-16T09:37:13.369Z INFO  store_bench[144026] [SIMULATED] store retention: deleted seg-0000000143.log
+2026-12-16T09:37:13.706Z INFO  store_bench[144026] [SIMULATED] store retention: deleted seg-0000000144.log
+2026-12-16T09:37:13.916Z INFO  store_bench[144027] [SIMULATED] store open: seg-0000000152.log clean (40456 bytes), next rec_no=102712
+2026-12-16T09:37:13.917Z INFO  store_bench[144027] [SIMULATED] store recovery: rec_no 102680..102711 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:13.917Z INFO  store_bench[144027] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=102712 fsyncs=1+0 bytes=40
+2026-12-16T09:37:13.951Z INFO  store_bench[144029] [SIMULATED] store open: seg-0000000152.log clean (40496 bytes), next rec_no=102712
+2026-12-16T09:37:14.083Z INFO  store_bench[144029] [SIMULATED] store retention: deleted seg-0000000145.log
+2026-12-16T09:37:14.420Z INFO  store_bench[144029] [SIMULATED] store retention: deleted seg-0000000146.log
+2026-12-16T09:37:14.685Z INFO  store_bench[144030] [SIMULATED] store open: seg-0000000154.log clean (49792 bytes), next rec_no=104154
+2026-12-16T09:37:14.687Z INFO  store_bench[144030] [SIMULATED] store recovery: rec_no 104122..104153 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:14.687Z INFO  store_bench[144030] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=104154 fsyncs=1+0 bytes=40
+2026-12-16T09:37:14.721Z INFO  store_bench[144032] [SIMULATED] store open: seg-0000000154.log clean (49832 bytes), next rec_no=104154
+2026-12-16T09:37:14.805Z INFO  store_bench[144032] [SIMULATED] store retention: deleted seg-0000000147.log
+2026-12-16T09:37:15.141Z INFO  store_bench[144032] [SIMULATED] store retention: deleted seg-0000000148.log
+2026-12-16T09:37:15.478Z INFO  store_bench[144032] [SIMULATED] store retention: deleted seg-0000000149.log
+2026-12-16T09:37:15.570Z INFO  store_bench[144033] [SIMULATED] store open: seg-0000000157.log clean (15560 bytes), next rec_no=105821
+2026-12-16T09:37:15.572Z INFO  store_bench[144033] [SIMULATED] store recovery: rec_no 105789..105820 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:15.572Z INFO  store_bench[144033] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=105821 fsyncs=1+0 bytes=40
+2026-12-16T09:37:15.600Z INFO  store_bench[144035] [SIMULATED] store open: seg-0000000157.log clean (15600 bytes), next rec_no=105821
+2026-12-16T09:37:15.861Z INFO  store_bench[144035] [SIMULATED] store retention: deleted seg-0000000150.log
+2026-12-16T09:37:16.197Z INFO  store_bench[144035] [SIMULATED] store retention: deleted seg-0000000151.log
+2026-12-16T09:37:16.288Z INFO  store_bench[144036] [SIMULATED] store open: seg-0000000159.log clean (15560 bytes), next rec_no=107167
+2026-12-16T09:37:16.291Z INFO  store_bench[144036] [SIMULATED] store recovery: rec_no 107135..107166 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:16.291Z INFO  store_bench[144036] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=107167 fsyncs=1+0 bytes=40
+2026-12-16T09:37:16.318Z INFO  store_bench[144038] [SIMULATED] store open: seg-0000000159.log clean (15600 bytes), next rec_no=107167
+2026-12-16T09:37:16.578Z INFO  store_bench[144038] [SIMULATED] store retention: deleted seg-0000000152.log
+2026-12-16T09:37:16.695Z INFO  store_bench[144039] [SIMULATED] store open: seg-0000000160.log clean (21784 bytes), next rec_no=107904
+2026-12-16T09:37:16.696Z INFO  store_bench[144039] [SIMULATED] store recovery: rec_no 107872..107903 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:16.696Z INFO  store_bench[144039] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=107904 fsyncs=1+0 bytes=40
+2026-12-16T09:37:16.740Z INFO  store_bench[144041] [SIMULATED] store open: seg-0000000160.log clean (21824 bytes), next rec_no=107904
+2026-12-16T09:37:16.867Z INFO  store_bench[144042] [SIMULATED] store open: seg-0000000160.log clean (43568 bytes), next rec_no=108128
+2026-12-16T09:37:16.869Z INFO  store_bench[144042] [SIMULATED] store recovery: rec_no 108096..108127 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:16.869Z INFO  store_bench[144042] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=108128 fsyncs=1+0 bytes=40
+2026-12-16T09:37:16.897Z INFO  store_bench[144044] [SIMULATED] store open: seg-0000000160.log clean (43608 bytes), next rec_no=108128
+2026-12-16T09:37:17.013Z INFO  store_bench[144044] [SIMULATED] store retention: deleted seg-0000000153.log
+2026-12-16T09:37:17.151Z INFO  store_bench[144048] [SIMULATED] store open: seg-0000000161.log clean (24896 bytes), next rec_no=108609
+2026-12-16T09:37:17.153Z INFO  store_bench[144048] [SIMULATED] store recovery: rec_no 108577..108608 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:17.153Z INFO  store_bench[144048] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=108609 fsyncs=1+0 bytes=40
+2026-12-16T09:37:17.184Z INFO  store_bench[144050] [SIMULATED] store open: seg-0000000161.log clean (24936 bytes), next rec_no=108609
+2026-12-16T09:37:17.289Z INFO  store_bench[144051] [SIMULATED] store open: seg-0000000161.log clean (43568 bytes), next rec_no=108801
+2026-12-16T09:37:17.290Z INFO  store_bench[144051] [SIMULATED] store recovery: rec_no 108769..108800 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:17.290Z INFO  store_bench[144051] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=108801 fsyncs=1+0 bytes=40
+2026-12-16T09:37:17.323Z INFO  store_bench[144053] [SIMULATED] store open: seg-0000000161.log clean (43608 bytes), next rec_no=108801
+2026-12-16T09:37:17.438Z INFO  store_bench[144053] [SIMULATED] store retention: deleted seg-0000000154.log
+2026-12-16T09:37:17.775Z INFO  store_bench[144053] [SIMULATED] store retention: deleted seg-0000000155.log
+2026-12-16T09:37:18.057Z INFO  store_bench[144054] [SIMULATED] store open: seg-0000000163.log clean (52904 bytes), next rec_no=110243
+2026-12-16T09:37:18.060Z INFO  store_bench[144054] [SIMULATED] store recovery: rec_no 110211..110242 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:18.060Z INFO  store_bench[144054] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=110243 fsyncs=1+0 bytes=40
+2026-12-16T09:37:18.093Z INFO  store_bench[144056] [SIMULATED] store open: seg-0000000163.log clean (52944 bytes), next rec_no=110243
+2026-12-16T09:37:18.161Z INFO  store_bench[144056] [SIMULATED] store retention: deleted seg-0000000156.log
+2026-12-16T09:37:18.497Z INFO  store_bench[144056] [SIMULATED] store retention: deleted seg-0000000157.log
+2026-12-16T09:37:18.826Z INFO  store_bench[144057] [SIMULATED] store open: seg-0000000165.log clean (62240 bytes), next rec_no=111685
+2026-12-16T09:37:18.828Z INFO  store_bench[144057] [SIMULATED] store recovery: rec_no 111653..111684 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:18.828Z INFO  store_bench[144057] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=111685 fsyncs=1+0 bytes=40
+2026-12-16T09:37:18.873Z INFO  store_bench[144059] [SIMULATED] store open: seg-0000000165.log clean (62280 bytes), next rec_no=111685
+2026-12-16T09:37:18.893Z INFO  store_bench[144059] [SIMULATED] store retention: deleted seg-0000000158.log
+2026-12-16T09:37:19.230Z INFO  store_bench[144059] [SIMULATED] store retention: deleted seg-0000000159.log
+2026-12-16T09:37:19.566Z INFO  store_bench[144059] [SIMULATED] store retention: deleted seg-0000000160.log
+2026-12-16T09:37:19.870Z INFO  store_bench[144060] [SIMULATED] store open: seg-0000000168.log clean (56016 bytes), next rec_no=113640
+2026-12-16T09:37:19.872Z INFO  store_bench[144060] [SIMULATED] store recovery: rec_no 113608..113639 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-16T09:37:19.872Z INFO  store_bench[144060] [SIMULATED] store close: /tmp/gh-a6-exp3-143540/store next rec_no=113640 fsyncs=1+0 bytes=40

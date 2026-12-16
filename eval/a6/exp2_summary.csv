@@ -1,0 +1,9 @@
+target,metric,label,trials,n,min_ms,p50_ms,p95_ms,max_ms,mean_ms
+hub,kill_to_end_logged_ms,SIGKILL → end logged,30,30,-0.541,-0.115,0.440,0.524,-0.002
+hub,kill_to_spawned_ms,SIGKILL → 'spawned' line,30,30,1000.459,1001.571,1002.394,1002.405,1001.565
+hub,kill_to_first_append_ms,SIGKILL → first new record appended,30,30,1082.970,1088.268,1098.587,1099.038,1088.912
+hub,kill_to_first_commit_ms,SIGKILL → that record fsynced (NORMAL),30,30,2987.168,2992.572,3000.986,3002.202,2993.005
+CLIMATE,kill_to_end_logged_ms,SIGKILL → end logged,30,30,-0.611,0.105,0.465,0.535,0.030
+CLIMATE,kill_to_spawned_ms,SIGKILL → 'spawned' line,30,30,1000.389,1001.639,1002.304,1002.724,1001.630
+CLIMATE,kill_to_first_append_ms,SIGKILL → first new record appended,30,30,1984.403,1990.120,1993.208,1996.675,1989.499
+CLIMATE,kill_to_first_commit_ms,SIGKILL → that record fsynced (NORMAL),30,30,1992.224,2994.188,3019.038,3020.723,2835.635

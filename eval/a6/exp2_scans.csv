@@ -1,0 +1,4 @@
+run,supervisor_exit,yielded,commit_unknown,pending_overflow,tail_incomplete,corrupt_records,segments_vanished,rec_no_out_of_order,rc
+0,0,1426,0,0,0,0,0,0,0
+1,0,1423,0,0,0,0,0,0,0
+2,0,1431,0,0,0,0,0,0,0

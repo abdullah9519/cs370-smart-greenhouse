@@ -1,0 +1,2 @@
+trials,writer_killed_by_sigkill,reopens_ok,trials_bytes_discarded_gt0,bytes_discarded_total,trials_with_recovery_commit,records_under_recovery_commit,recovery_corrupt_regions_total,scan_corrupt_records_total,scan_rec_no_out_of_order_total,scan_commit_unknown_total,rec_no_breaks_total,last_rec_no_decreased_total,durable_records_total,final_last_rec_no,final_head_rec_no,max_segments_on_disk
+100,100,100,0,0,100,3138,0,0,0,0,0,0,113640,113639,108353,8

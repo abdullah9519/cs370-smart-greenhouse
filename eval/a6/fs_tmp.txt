@@ -1,0 +1,10 @@
+# df -T /tmp (A6 temp dirs), 2026-12-16T02:49:19-07:00
+Filesystem     Type 1K-blocks     Used Available Use% Mounted on
+/dev/nvme0n1p3 ext4  65478188 29357920  32748444  48% /
+
+# stat -f /tmp
+  File: "/tmp"
+    ID: b6762bd5b263fb73 Namelen: 255     Type: ext2/ext3
+Block size: 4096       Fundamental block size: 4096
+Blocks: Total: 16369547   Free: 9030067    Available: 8187111
+Inodes: Total: 4194304    Free: 3627722
