@@ -1,0 +1,10 @@
+2026-12-15T05:42:27.892Z	1797313347892365656	-2.855	start	schedule	-	INFO	speed=1 hours=15 end_sim_s=54000 end_wall_s=54000 supervisor_pid=3975870 heat_mag=15 fault_min_wall_s=30
+2026-12-15T05:42:27.893Z	1797313347893583330	-2.854	unplug_soil	unplug	SOIL	PLANNED	at_sim_s=3600 at_wall_ns=1797316950747166007 sim_dur_s=600
+2026-12-15T05:42:27.894Z	1797313347894695841	-2.852	kill_climate	kill	CLIMATE	PLANNED	at_sim_s=10800 at_wall_ns=1797324150747166007 sim_dur_s=0
+2026-12-15T05:42:27.895Z	1797313347895660869	-2.852	heat	heat	none	PLANNED	at_sim_s=18000 at_wall_ns=1797331350747166007 sim_dur_s=7200
+2026-12-15T05:42:27.896Z	1797313347896618164	-2.851	kill_hub	kill	hub	PLANNED	at_sim_s=32400 at_wall_ns=1797345750747166007 sim_dur_s=0
+2026-12-15T05:42:27.897Z	1797313347897572088	-2.850	stop	stop	supervisor	PLANNED	at_sim_s=54000 at_wall_ns=1797367350747166007
+2026-12-15T05:42:30.903Z	1797313350903150708	0.156	budget	check	events	OK	builtin=0 events_txt_lines=0 planned=2 total=2 limit=16
+2026-12-15T06:42:32.280Z	1797316952280226323	3601.533	unplug_soil	unplug	SOIL	OK	line_no=2 start_s=3618 end_s=4218 mag=0 expect_wall_start_ns=1797316968747166007 expect_wall_end_ns=1797317568747166007 writer=python-evfile-rules verify=SOIL:applied,CLIMATE:applied,LIGHT:applied
+2026-12-15T08:42:30.770Z	1797324150770008276	10800.023	kill_climate	kill	CLIMATE	OK	pid=3975878 signal=9 kill_ns=1797324150769972504 status_key=sensor.CLIMATE.peer_pid status_age_ms=13
+2026-12-15T10:42:32.277Z	1797331352277144824	18001.530	heat	heat	none	OK	line_no=3 start_s=18018 end_s=25218 mag=15 expect_wall_start_ns=1797331368747166007 expect_wall_end_ns=1797338568747166007 writer=python-evfile-rules verify=SOIL:applied,CLIMATE:applied,LIGHT:applied

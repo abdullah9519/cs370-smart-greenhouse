@@ -1,0 +1,7 @@
+# host reboot evidence (captured 2026-12-16T09:14:33Z)
+ 02:14:33 up 20:51,  0 users,  load average: 1.09, 1.13, 1.15
+runlevel (to lvl 5)   5.14.0-687.39.1. Tue Dec 15 05:22   still running
+reboot   system boot  5.14.0-687.39.1. Tue Dec 15 05:22   still running
+shutdown system down  5.14.0-687.39.1. Tue Dec 15 05:22 - 05:22  (00:00)
+C8284539 tty1         :0               Mon Dec 14 21:11 - 21:17  (00:06)
+C8284539 :0                            Mon Dec 14 21:11 - 21:17  (00:06)

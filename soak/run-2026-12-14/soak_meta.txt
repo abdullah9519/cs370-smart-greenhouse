@@ -1,0 +1,21 @@
+# soak_meta v1 (written by scripts/soak/run_soak.sh; data in this run is SIMULATED)
+backend=SIMULATED
+git_hash=929ba16b3c7d
+dirty=no
+host=ant
+uname=Linux 5.14.0-687.39.1.el9_8.x86_64 x86_64
+user=C836936906
+start_iso=2026-12-15T05:42:27Z
+start_ns=1797313347725165646
+hours=15
+compress=1
+speed=1
+hb_sec=60
+schedule=v1
+fs_type=ext2/ext3
+loadavg_start=0.70 0.21 0.28 1/2759 3975862
+python=Python 3.9.25
+run_dir=/tmp/C836936906-gh-soak-2026-12-14/run
+bin_dir=/tmp/C836936906-soak-src/build/bin
+supervisor_pid=3975870
+inject_pid=3975883
