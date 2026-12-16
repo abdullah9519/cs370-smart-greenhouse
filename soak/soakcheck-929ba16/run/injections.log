@@ -1,0 +1,14 @@
+# soak injections v1 (SIMULATED run): wall_iso	wall_ns	sim_s	step	action	target	result	details
+2026-12-15T05:27:26.258Z	1797312446258563572	-342.919	start	schedule	-	INFO	speed=120 hours=10 end_sim_s=36000 end_wall_s=300 supervisor_pid=3973221 heat_mag=15 fault_min_wall_s=30
+2026-12-15T05:27:26.259Z	1797312446259763213	-342.775	unplug_soil	unplug	SOIL	PLANNED	at_sim_s=3600 at_wall_ns=1797312479116219262 sim_dur_s=600
+2026-12-15T05:27:26.260Z	1797312446260965940	-342.630	kill_climate	kill	CLIMATE	PLANNED	at_sim_s=10800 at_wall_ns=1797312539116219262 sim_dur_s=0
+2026-12-15T05:27:26.261Z	1797312446261998884	-342.506	heat	heat	none	PLANNED	at_sim_s=18000 at_wall_ns=1797312599116219262 sim_dur_s=7200
+2026-12-15T05:27:26.263Z	1797312446263023080	-342.384	kill_hub	kill	hub	PLANNED	at_sim_s=32400 at_wall_ns=1797312719116219262 sim_dur_s=0
+2026-12-15T05:27:26.264Z	1797312446264026001	-342.263	stop	stop	supervisor	PLANNED	at_sim_s=36000 at_wall_ns=1797312749116219262
+2026-12-15T05:27:29.268Z	1797312449268624975	18.288	budget	check	events	OK	builtin=0 events_txt_lines=0 planned=2 total=2 limit=16
+2026-12-15T05:28:00.654Z	1797312480654688732	3784.615	unplug_soil	unplug	SOIL	OK	line_no=2 start_s=5644 end_s=9244 mag=0 expect_wall_start_ns=1797312496149552595 expect_wall_end_ns=1797312526149552595 writer=python-evfile-rules verify=SOIL:applied,CLIMATE:applied,LIGHT:applied
+2026-12-15T05:28:59.131Z	1797312539131933125	10801.885	kill_climate	kill	CLIMATE	OK	pid=3973228 signal=9 kill_ns=1797312539131907989 status_key=sensor.CLIMATE.peer_pid status_age_ms=1000
+2026-12-15T05:30:00.125Z	1797312600125687020	18121.136	heat	heat	none	OK	line_no=3 start_s=20041 end_s=27241 mag=15 expect_wall_start_ns=1797312616124552595 expect_wall_end_ns=1797312676124552595 writer=python-evfile-rules verify=SOIL:applied,CLIMATE:applied,LIGHT:applied
+2026-12-15T05:31:59.134Z	1797312719134575715	32402.202	kill_hub	kill	hub	OK	pid=3973226 signal=9 kill_ns=1797312719134549423 status_key=pid status_age_ms=1003
+2026-12-15T05:32:29.347Z	1797312749347395978	36027.740	stop	stop	supervisor	OK	pid=3973221 signal=15 exited=yes wait_ms=200
+2026-12-15T05:32:29.353Z	1797312749353676828	36028.494	end	done	-	INFO	schedule finished

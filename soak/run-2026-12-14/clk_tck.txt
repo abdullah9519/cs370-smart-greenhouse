@@ -1,0 +1,6 @@
+# CLK_TCK record (clock ticks per second for /proc/<pid>/stat utime+stime; used to convert cpu_ticks in heartbeats.csv)
+captured=2026-12-16T11:16:09Z
+host=ant
+uname=Linux 5.14.0-687.39.1.el9_8.x86_64 x86_64
+command=getconf CLK_TCK
+CLK_TCK=100

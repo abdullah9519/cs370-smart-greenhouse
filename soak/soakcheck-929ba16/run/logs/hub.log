@@ -1,0 +1,71 @@
+2026-12-15T05:27:26.128Z INFO  hub[3973226] [SIMULATED] startup: gh_hub 0.3.0 (M3) pid=3973226 run_dir=/tmp/gh-soak.pwqGY5/run backend=SIMULATED (from sim.conf) speed=120x period_ms soil=5000 climate=1000 light=1000 stale_after_ms soil=15000 climate=10000 light=10000 (floor 10000) store dir=/tmp/gh-soak.pwqGY5/run/data seg_max_bytes=1048576 max_segments=64 batch_records=32 batch_ms=1000 heartbeat=supervised
+2026-12-15T05:27:26.129Z INFO  hub[3973226] [SIMULATED] store open: /tmp/gh-soak.pwqGY5/run/data new, created seg 0
+2026-12-15T05:27:26.129Z INFO  hub[3973226] [SIMULATED] analysis: init SIMULATED speed 120 periods soil 5000 climate 1000 light 1000 ms (33680 bytes static state)
+2026-12-15T05:27:26.129Z INFO  hub[3973226] [SIMULATED] listening on /tmp/gh-soak.pwqGY5/run/hub.sock; analysis started backend=SIMULATED speed=120 period_ms=5000/1000/1000
+2026-12-15T05:27:29.117Z INFO  hub[3973226] [SIMULATED] connection accepted from pid 3973227
+2026-12-15T05:27:29.117Z INFO  hub[3973226] [SIMULATED] connection accepted from pid 3973229
+2026-12-15T05:27:29.117Z INFO  hub[3973226] [SIMULATED] connection accepted from pid 3973228
+2026-12-15T05:27:29.117Z INFO  hub[3973226] [SIMULATED] SOIL: pid 3973227 on a new connection, first seq 0 (new worker process)
+2026-12-15T05:27:29.117Z INFO  hub[3973226] [SIMULATED] analysis: sensor SOIL UNKNOWN -> OK: SOIL ok (SIMULATED data)
+2026-12-15T05:27:29.117Z INFO  hub[3973226] [SIMULATED] SOIL health UNKNOWN -> OK (record seq 0 status OK from pid 3973227)
+2026-12-15T05:27:29.117Z INFO  hub[3973226] [SIMULATED] LIGHT: pid 3973229 on a new connection, first seq 0 (new worker process)
+2026-12-15T05:27:29.117Z INFO  hub[3973226] [SIMULATED] analysis: sensor LIGHT UNKNOWN -> OK: LIGHT ok (SIMULATED data)
+2026-12-15T05:27:29.117Z INFO  hub[3973226] [SIMULATED] LIGHT health UNKNOWN -> OK (record seq 0 status OK from pid 3973229)
+2026-12-15T05:27:29.117Z INFO  hub[3973226] [SIMULATED] CLIMATE: pid 3973228 on a new connection, first seq 0 (new worker process)
+2026-12-15T05:27:29.117Z INFO  hub[3973226] [SIMULATED] analysis: sensor CLIMATE UNKNOWN -> OK: CLIMATE ok (SIMULATED data)
+2026-12-15T05:27:29.117Z INFO  hub[3973226] [SIMULATED] CLIMATE health UNKNOWN -> OK (record seq 0 status OK from pid 3973228)
+2026-12-15T05:28:19.117Z WARN  hub[3973226] [SIMULATED] analysis: sensor SOIL OK -> FAULT: SOIL reports FAULT (no reading) (SIMULATED data)
+2026-12-15T05:28:19.117Z WARN  hub[3973226] [SIMULATED] SOIL health OK -> FAULT (record seq 10 status FAULT from pid 3973227)
+2026-12-15T05:28:19.131Z WARN  hub[3973226] [SIMULATED] analysis: diag SENSOR_SUSPECT OK -> ALERT conf=1.00: SOIL reports FAULT (no reading) (SIMULATED data)
+2026-12-15T05:28:49.116Z INFO  hub[3973226] [SIMULATED] analysis: sensor SOIL FAULT -> RECOVERING: SOIL recovering (1/10 good samples) (SIMULATED data)
+2026-12-15T05:28:49.116Z INFO  hub[3973226] [SIMULATED] SOIL health FAULT -> OK (record seq 16 status OK from pid 3973227)
+2026-12-15T05:28:49.135Z INFO  hub[3973226] [SIMULATED] analysis: diag SENSOR_SUSPECT ALERT -> RECOVERING conf=0.70: SOIL recovering (1/10 good samples) (SIMULATED data)
+2026-12-15T05:28:59.132Z INFO  hub[3973226] [SIMULATED] connection from pid 3973228 (CLIMATE) closed: EOF; records=91 seq_gaps=0 lost=0 regress=0 decode_errors=0
+2026-12-15T05:28:59.132Z INFO  hub[3973226] [SIMULATED] CLIMATE: last connection ended (EOF): analysis marks the sensor process down until its next record
+2026-12-15T05:28:59.132Z WARN  hub[3973226] [SIMULATED] analysis: sensor CLIMATE OK -> DOWN: CLIMATE process down (SIMULATED data)
+2026-12-15T05:29:00.135Z WARN  hub[3973226] [SIMULATED] analysis: diag SENSOR_SUSPECT RECOVERING -> ALERT conf=1.00: CLIMATE process down; +1 more (SIMULATED data)
+2026-12-15T05:29:00.137Z INFO  hub[3973226] [SIMULATED] connection accepted from pid 3973620
+2026-12-15T05:29:01.117Z INFO  hub[3973226] [SIMULATED] CLIMATE: pid 3973620 on a new connection, first seq 0 (new worker process)
+2026-12-15T05:29:01.117Z INFO  hub[3973226] [SIMULATED] analysis: sensor CLIMATE seq 90 -> 0: new worker process (SIMULATED data)
+2026-12-15T05:29:01.117Z INFO  hub[3973226] [SIMULATED] analysis: sensor CLIMATE DOWN -> RECOVERING: CLIMATE recovering (1/10 good samples) (SIMULATED data)
+2026-12-15T05:29:01.130Z INFO  hub[3973226] [SIMULATED] analysis: diag SENSOR_SUSPECT ALERT -> RECOVERING conf=0.70: SOIL recovering (3/10 good samples); +1 more (SIMULATED data)
+2026-12-15T05:29:10.117Z INFO  hub[3973226] [SIMULATED] analysis: sensor CLIMATE recovered after 22.0 min (process down) (SIMULATED data)
+2026-12-15T05:29:10.117Z INFO  hub[3973226] [SIMULATED] analysis: sensor CLIMATE RECOVERING -> OK: CLIMATE ok (SIMULATED data)
+2026-12-15T05:29:34.116Z INFO  hub[3973226] [SIMULATED] analysis: sensor SOIL recovered after 150.0 min (fault) (SIMULATED data)
+2026-12-15T05:29:34.116Z INFO  hub[3973226] [SIMULATED] analysis: sensor SOIL RECOVERING -> OK: SOIL ok (SIMULATED data)
+2026-12-15T05:29:34.135Z INFO  hub[3973226] [SIMULATED] analysis: diag SENSOR_SUSPECT RECOVERING -> OK conf=0.90: all 3 sensors ok (SIMULATED data)
+2026-12-15T05:30:35.130Z INFO  hub[3973226] [SIMULATED] analysis: diag HEAT_STRESS OK -> WATCH conf=1.00: leaf 33.3C VPD 3.6kPa (air 33.3C RH 30%) (SIMULATED data)
+2026-12-15T05:30:38.135Z WARN  hub[3973226] [SIMULATED] analysis: diag HEAT_STRESS WATCH -> ALERT conf=0.72: leaf 33.8C VPD 3.7kPa (air 33.7C RH 31%) (SIMULATED data)
+2026-12-15T05:31:15.130Z INFO  hub[3973226] [SIMULATED] analysis: diag HEAT_STRESS ALERT -> RECOVERING conf=1.00: leaf 23.3C VPD 1.3kPa (air 22.9C RH 57%) (SIMULATED data)
+2026-12-15T05:31:26.130Z INFO  hub[3973226] [SIMULATED] analysis: diag HEAT_STRESS RECOVERING -> OK conf=1.00: leaf 20.5C VPD 0.8kPa (air 20.2C RH 67%) (SIMULATED data)
+2026-12-15T05:32:00.141Z INFO  hub[3974089] [SIMULATED] startup: gh_hub 0.3.0 (M3) pid=3974089 run_dir=/tmp/gh-soak.pwqGY5/run backend=SIMULATED (from sim.conf) speed=120x period_ms soil=5000 climate=1000 light=1000 stale_after_ms soil=15000 climate=10000 light=10000 (floor 10000) store dir=/tmp/gh-soak.pwqGY5/run/data seg_max_bytes=1048576 max_segments=64 batch_records=32 batch_ms=1000 heartbeat=supervised
+2026-12-15T05:32:00.141Z INFO  hub[3974089] [SIMULATED] stale socket removed: /tmp/gh-soak.pwqGY5/run/hub.sock (connect failed: nobody listening)
+2026-12-15T05:32:00.145Z INFO  hub[3974089] [SIMULATED] store open: seg-0000000000.log clean (63536 bytes), next rec_no=596
+2026-12-15T05:32:00.152Z INFO  hub[3974089] [SIMULATED] store recovery: rec_no 591..595 had no COMMIT; wrote RECOVERY COMMIT
+2026-12-15T05:32:00.152Z INFO  hub[3974089] [SIMULATED] analysis: init SIMULATED speed 120 periods soil 5000 climate 1000 light 1000 ms (33680 bytes static state)
+2026-12-15T05:32:00.152Z INFO  hub[3974089] [SIMULATED] listening on /tmp/gh-soak.pwqGY5/run/hub.sock; analysis started backend=SIMULATED speed=120 period_ms=5000/1000/1000
+2026-12-15T05:32:00.216Z INFO  hub[3974089] [SIMULATED] connection accepted from pid 3973620
+2026-12-15T05:32:00.217Z INFO  hub[3974089] [SIMULATED] CLIMATE: pid 3973620 on a new connection, first seq 179 (worker already running (seq continues), not seen by this hub before)
+2026-12-15T05:32:00.217Z INFO  hub[3974089] [SIMULATED] analysis: sensor CLIMATE UNKNOWN -> OK: CLIMATE ok (SIMULATED data)
+2026-12-15T05:32:00.217Z INFO  hub[3974089] [SIMULATED] CLIMATE health UNKNOWN -> OK (record seq 179 status OK from pid 3973620)
+2026-12-15T05:32:00.217Z INFO  hub[3974089] [SIMULATED] connection accepted from pid 3973229
+2026-12-15T05:32:00.217Z INFO  hub[3974089] [SIMULATED] LIGHT: pid 3973229 on a new connection, first seq 271 (worker already running (seq continues), not seen by this hub before)
+2026-12-15T05:32:00.217Z INFO  hub[3974089] [SIMULATED] analysis: sensor LIGHT UNKNOWN -> OK: LIGHT ok (SIMULATED data)
+2026-12-15T05:32:00.217Z INFO  hub[3974089] [SIMULATED] LIGHT health UNKNOWN -> OK (record seq 271 status OK from pid 3973229)
+2026-12-15T05:32:04.116Z INFO  hub[3974089] [SIMULATED] connection accepted from pid 3973227
+2026-12-15T05:32:04.116Z INFO  hub[3974089] [SIMULATED] SOIL: pid 3973227 on a new connection, first seq 55 (worker already running (seq continues), not seen by this hub before)
+2026-12-15T05:32:04.116Z INFO  hub[3974089] [SIMULATED] analysis: sensor SOIL UNKNOWN -> OK: SOIL ok (SIMULATED data)
+2026-12-15T05:32:04.116Z INFO  hub[3974089] [SIMULATED] SOIL health UNKNOWN -> OK (record seq 55 status OK from pid 3973227)
+2026-12-15T05:32:29.147Z INFO  hub[3974089] [SIMULATED] connection from pid 3973620 (CLIMATE) closed: EOF; records=30 seq_gaps=0 lost=0 regress=0 decode_errors=0
+2026-12-15T05:32:29.147Z INFO  hub[3974089] [SIMULATED] CLIMATE: last connection ended (EOF): analysis marks the sensor process down until its next record
+2026-12-15T05:32:29.147Z WARN  hub[3974089] [SIMULATED] analysis: sensor CLIMATE OK -> DOWN: CLIMATE process down (SIMULATED data)
+2026-12-15T05:32:29.147Z INFO  hub[3974089] [SIMULATED] connection from pid 3973229 (LIGHT) closed: EOF; records=30 seq_gaps=0 lost=0 regress=0 decode_errors=0
+2026-12-15T05:32:29.147Z INFO  hub[3974089] [SIMULATED] LIGHT: last connection ended (EOF): analysis marks the sensor process down until its next record
+2026-12-15T05:32:29.147Z WARN  hub[3974089] [SIMULATED] analysis: sensor LIGHT OK -> DOWN: LIGHT process down (SIMULATED data)
+2026-12-15T05:32:29.147Z INFO  hub[3974089] [SIMULATED] connection from pid 3973227 (SOIL) closed: EOF; records=6 seq_gaps=0 lost=0 regress=0 decode_errors=0
+2026-12-15T05:32:29.147Z INFO  hub[3974089] [SIMULATED] SOIL: last connection ended (EOF): analysis marks the sensor process down until its next record
+2026-12-15T05:32:29.147Z WARN  hub[3974089] [SIMULATED] analysis: sensor SOIL OK -> DOWN: SOIL process down (SIMULATED data)
+2026-12-15T05:32:29.152Z INFO  hub[3974089] [SIMULATED] stopping: SIGTERM
+2026-12-15T05:32:29.154Z INFO  hub[3974089] [SIMULATED] store close: /tmp/gh-soak.pwqGY5/run/data next rec_no=662 fsyncs=20+0 bytes=7096
+2026-12-15T05:32:29.154Z INFO  hub[3974089] [SIMULATED] analysis: stop after 66 records 29 ticks (SIMULATED data)
+2026-12-15T05:32:29.154Z INFO  hub[3974089] [SIMULATED] shutdown (SIGTERM): stats: uptime_s=29 loops=80 conns open=0 accepted=3 rejected=0 fd_exhausted=0 unidentified_decode=0 | SOIL=OK records=6 gaps=0 lost=0 decode=0 proto=0 stale_events=0 | CLIMATE=OK records=30 gaps=0 lost=0 decode=0 proto=0 stale_events=0 | LIGHT=OK records=30 gaps=0 lost=0 decode=0 proto=0 stale_events=0 | store=CLOSED appended=66 committed=66 dropped_down=0 refused=0 uncertain=0 reopens=0 | heartbeats=29 rss_kb=2416

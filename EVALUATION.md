@@ -22,7 +22,7 @@ otherwise.
   exercise it.
 - **The hub kill and the heat recovery were only exercised in the
   accelerated `make soakcheck` miniature** (SIMULATED, speed 120, about
-  5 min; `process/awwad/PROMPTLOG.md` Episode 12), and in A6 Exp 2 for the
+  5 min; `soak/soakcheck-929ba16/run/soak_report.md`), and in A6 Exp 2 for the
   hub kill. At speed 1 they were planned after the reboot.
 - **A store batch can wait up to 1 s past its T = 1000 ms deadline.** The
   hub checks the store's timer only when it wakes, and its `poll()` timeout
@@ -279,10 +279,10 @@ event was written (3601.5 s), when every worker read an event from
 
 CPU, from the `*_cpu_ticks` columns of `heartbeats.csv` (utime + stime of
 each child, `src/supervisor/sup_proc.c`), between the first and the last
-heartbeat of each process. Seconds and percent assume 100 ticks/s
-(`getconf CLK_TCK` on the soak host; this constant is the one number in this
-section not read from a file in the repo). The supervisor's own CPU is not
-recorded.
+heartbeat of each process. Seconds and percent use 100 ticks/s, the
+`getconf CLK_TCK` output recorded in `soak/run-2026-12-14/clk_tck.txt`. It
+was captured on the same host (`ant`) and kernel after the soak, not during
+it. The supervisor's own CPU is not recorded.
 
 | process | pid | ticks | over (s) | CPU s | % of one CPU |
 |---|---|---:|---:|---:|---:|
@@ -299,9 +299,10 @@ Records stored over the run: `soak/run-2026-12-14/records.png`.
 **This is not a soak.** `make soakcheck` runs the same schedule with the
 wall clock compressed: speed 120, 10 simulated hours in about 5 min,
 heartbeat every 10 s. It ran on the clean commit `929ba16` before the real
-soak. The output is recorded in `process/awwad/PROMPTLOG.md`, Episode 12;
-the run dir was a temp dir, so no logs from it are in the repo, and the
-detection and recovery times per injection are not available.
+soak and took 0.084 wall h (about 5 min). Its run dir is committed as
+`soak/soakcheck-929ba16/run/` (copied unchanged from its temp dir); the
+checker's report is `soak/soakcheck-929ba16/run/soak_report.md`, and the
+console output is in `process/awwad/PROMPTLOG.md`, Episode 12.
 
 | check | result | detail |
 |---|---|---|
@@ -314,11 +315,35 @@ detection and recovery times per injection are not available.
 | store | PASS | 662 DATA, rec_no 0..661, 1 RECOVERY commit, 0 bad bytes |
 | shutdown | PASS | orderly |
 
+Injections, from `soak/soakcheck-929ba16/run/soak_report.md`. Times are
+wall seconds at speed 120, so 1 wall s is 120 simulated s; they are not
+comparable with the speed-1 table above. As there, "detected after" counts
+from the moment `inject.py` wrote the event, which by its future-start rule
+was 15.5 s (unplug) and 16.0 s (heat) before the window started
+(`expect_wall_start_ns` in that run's `injections.log`).
+
+| step | result | detected after | degraded | time to recover |
+|---|---|---|---|---|
+| unplug_soil | PASS | 18.5 s | yes | 3.0 s |
+| kill_climate | PASS | 0.0 s | yes | 2.0 s |
+| heat | PASS | 35.0 s | yes | 10.0 s |
+| kill_hub | PASS | 0.0 s | yes | 5.0 s |
+
 It is the only full-system run in which the scheduled hub kill and the
-return of `HEAT_STRESS` to OK after the heat were observed. One hub kill
-and 1 RECOVERY commit match the design (the killed hub's last fsynced batch
-has no COMMIT until the next hub opens the store), and `rec_no` stayed
-contiguous.
+return of `HEAT_STRESS` to OK after the heat were observed:
+- **heat**: OK → WATCH at 05:30:35.130Z (leaf 33.3 °C, VPD 3.6 kPa), ALERT
+  3 s later, and `HEAT_STRESS RECOVERING -> OK` at 05:31:26.130Z, 10.0 wall s
+  (20 simulated min) after the planned heat end (`logs/hub.log:37,38,40` of
+  that run).
+- **kill_hub**: SIGKILL at 05:31:59.134Z, reaped at 05:31:59.136Z
+  (`logs/supervisor.log:66`), new hub spawned at 05:32:00.138Z
+  (`logs/supervisor.log:68`). It reopened the store and logged `store
+  recovery: rec_no 591..595 had no COMMIT; wrote RECOVERY COMMIT`
+  (`logs/hub.log:44`), which is the run's 1 RECOVERY commit; `rec_no` stayed
+  contiguous. CLIMATE and LIGHT reconnected after a 0.1 s outage and SOIL
+  at its next 5 s sample, all three with their seq continuing
+  (`logs/hub.log:48,52,56`). The 5.0 s time to recover is SOIL's
+  reconnect.
 
 ## Fault injection results (Awwad: store, hub, supervisor)
 
@@ -335,7 +360,7 @@ means the evidence is the test's checks, with no committed log of the run.
 | Simulated timeline exhausted (exit 3) | Child exits 3; refused `--speed`/`--hours` | `test_exit3_never`, `test_speed_margin_refused` | DONE, never restarted; start refused | Test assertions only |
 | Supervisor dies | SIGKILL to the supervisor | `test_supervisor.c` `test_supervisor_crash`, `test_continue_keeps_files` | Children exit on their own; `--continue` resumes | Test assertions only |
 | Second supervisor on the same run dir | Start a second one | `test_second_supervisor_refused` | Exits 1 (`flock`) | Test assertions only |
-| Hub down or restarting | SIGKILL to the hub | A6 Exp 2 (30 trials); `make soakcheck` (1); `test_hub.c` `test_kill9_restart`; `test_uplink.c` `test_hub_restart_reconnects` (Abdullah's) | Respawn 1.002 s, first record 1.088 s (p50); workers stayed up and reconnected; stores scanned clean | `eval/a6/exp2_run0_supervisor.log:10-11`: `hub pid=144088 killed by signal 9 … restarting hub in 1000 ms`; `exp2_run0_hub.log:18`: `stale socket removed`. **Not in the soak** (planned after the reboot) |
+| Hub down or restarting | SIGKILL to the hub | A6 Exp 2 (30 trials); `make soakcheck` (1); `test_hub.c` `test_kill9_restart`; `test_uplink.c` `test_hub_restart_reconnects` (Abdullah's) | Respawn 1.002 s, first record 1.088 s (p50); workers stayed up and reconnected; stores scanned clean | `eval/a6/exp2_run0_supervisor.log:10-11`: `hub pid=144088 killed by signal 9 … restarting hub in 1000 ms`; `exp2_run0_hub.log:18`: `stale socket removed`; miniature: `soak/soakcheck-929ba16/run/logs/supervisor.log:66,68`, `logs/hub.log:44`. **Not in the soak** (planned after the reboot) |
 | Hub restart loses analysis history | — | none | **Untested.** By design (no persisted analysis state); no test checks the reset | — |
 | Bad packet | Wrong length/magic/version/CRC/fields from a raw client | `test_hub.c` `test_raw_client_bad_packets`; `test_hub_unit.c` `test_decode_errors_by_kind` | Dropped, counted by kind, connection kept | Test assertions. Soak: 0 decode errors (`logs/hub.log:85`) |
 | Records lost in transport | seq gap on one connection | `test_hub.c` `test_overlapping_connections`; `test_hub_unit.c` `test_gap_and_regress` | Counted: 1 gap, 3 records lost | Test assertions. Soak: 0 gaps, 0 lost (`logs/hub.log:85`) |

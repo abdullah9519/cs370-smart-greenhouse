@@ -1,0 +1,21 @@
+# soak_meta v1 (written by scripts/soak/run_soak.sh; data in this run is SIMULATED)
+backend=SIMULATED
+git_hash=929ba16b3c7d
+dirty=no
+host=ant
+uname=Linux 5.14.0-687.39.1.el9_8.x86_64 x86_64
+user=C836936906
+start_iso=2026-12-15T05:27:26Z
+start_ns=1797312446090667132
+hours=10
+compress=120
+speed=120
+hb_sec=10
+schedule=v1
+fs_type=ext2/ext3
+loadavg_start=0.25 0.65 0.60 1/2766 3973213
+python=Python 3.9.25
+run_dir=/tmp/gh-soak.pwqGY5/run
+bin_dir=/s/bach/c/under/C836936906/Documents/cs370stuff/cs370-smart-greenhouse/build/bin
+supervisor_pid=3973221
+inject_pid=3973233

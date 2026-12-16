@@ -1,0 +1,15 @@
+2026-12-15T05:27:26.129Z INFO  sensor-climate[3973228] [SIMULATED] sim t = 0 is 2.987 s in the future; waiting (heartbeat continues, no samples before it)
+2026-12-15T05:27:29.117Z INFO  sensor-climate[3973228] [SIMULATED] startup: sensor=CLIMATE backend=SIMULATED scenario=normal seed=0 speed=120x period_ms=1000 (120.000 simulated s per sample) sim_t=0.000 s epoch_real_ns=1797312449116219262; events in effect: 0 (events.txt: 0 applied, 0 invalid, 0 rejected); sensor state UNKNOWN until the first sample
+2026-12-15T05:27:29.117Z INFO  sensor-climate[3973228] [SIMULATED] startup: no injected fault active on CLIMATE at sim t=0.000 s
+2026-12-15T05:27:29.117Z INFO  sensor-climate[3973228] [SIMULATED] first sample: CLIMATE reports OK at sim t=0.000 s
+2026-12-15T05:27:29.117Z INFO  sensor-climate[3973228] [SIMULATED] connected to hub at /tmp/gh-soak.pwqGY5/run/hub.sock
+2026-12-15T05:28:00.116Z INFO  sensor-climate[3973228] [SIMULATED] events.txt line 2 applied: unplug SOIL 5644 9244 0 0
+2026-12-15T05:29:00.137Z INFO  sensor-climate[3973620] [SIMULATED] events.txt line 2 applied: unplug SOIL 5644 9244 0 0
+2026-12-15T05:29:00.137Z INFO  sensor-climate[3973620] [SIMULATED] startup: sensor=CLIMATE backend=SIMULATED scenario=normal seed=0 speed=120x period_ms=1000 (120.000 simulated s per sample) sim_t=10920.000 s epoch_real_ns=1797312449116219262; events in effect: 1 (events.txt: 1 applied, 0 invalid, 0 rejected); sensor state UNKNOWN until the first sample
+2026-12-15T05:29:00.137Z INFO  sensor-climate[3973620] [SIMULATED] startup: no injected fault active on CLIMATE at sim t=10920.000 s
+2026-12-15T05:29:00.137Z INFO  sensor-climate[3973620] [SIMULATED] connected to hub at /tmp/gh-soak.pwqGY5/run/hub.sock
+2026-12-15T05:29:01.117Z INFO  sensor-climate[3973620] [SIMULATED] first sample: CLIMATE reports OK at sim t=11040.000 s
+2026-12-15T05:29:59.147Z INFO  sensor-climate[3973620] [SIMULATED] events.txt line 3 applied: heat none 20041 27241 15 0
+2026-12-15T05:32:00.116Z ERROR sensor-climate[3973620] [SIMULATED] send(/tmp/gh-soak.pwqGY5/run/hub.sock) [connection up 180.0 s]: Broken pipe (errno=32)
+2026-12-15T05:32:00.216Z INFO  sensor-climate[3973620] [SIMULATED] connected to hub (after 1 failed attempts, 0.1 s outage), 1 records queued
+2026-12-15T05:32:29.147Z INFO  sensor-climate[3973620] [SIMULATED] shutdown (SIGTERM): stats: sensor=CLIMATE slots=209 records=209 missing=0 skipped=0 sent=209 queued=0 dropped=0 connects=2 disconnects=1 events_applied=2 events_invalid=0 events_rejected=0 rebuilds=0 heartbeats=209 rss_kb=2500
