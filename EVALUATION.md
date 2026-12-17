@@ -54,9 +54,83 @@ otherwise.
 
 ## Detection accuracy (B5, SIMULATED)
 
-Scored against the simulator's ground truth with held-out seeds, against a
-single-threshold baseline: see `eval/b5/SUMMARY.md` (generated from the CSVs in
-`eval/b5/`; reproduce with `sh scripts/eval/b5_docker.sh`).
+**All data in this section is SIMULATED**: synthesized by `gh_simgen`, analysed
+by the real pipeline through `gh_analyze` replay, and scored against the
+simulator's own ground truth. None of it is a real measurement.
+
+**Method.** 570 runs of 72 simulated hours each: 12 built-in scenarios plus
+7 held-out fault files (`scripts/eval/b5_events/`), on held-out seeds 101–110
+(tuning used 1–15), at speeds 10, 60 and 200. Each diagnosis is scored
+against truth episodes with a gray zone (SOIL_DRYING: true soil ≤ 30 %
+positive, 30–35 % gray). The baseline is one threshold per raw reading with
+no dwell or hysteresis: soil ≤ 30 %, air ≥ 35 °C, status FAULT
+(`scripts/eval/b5_baseline.py`). The headline numbers are at speed 60, all
+scenarios (`eval/b5/metrics.csv`); delays are in simulated hours, and a
+negative delay means the alert came before the true onset.
+
+**SOIL_DRYING**
+
+| method | precision | recall | false alarms/day | median delay h |
+|---|---|---|---|---|
+| system ALERT | 0.4545 | 1.0000 | 0.0421 | −2.458 |
+| system WATCH or worse | 0.0962 | 1.0000 | 0.3298 | −16.033 |
+| baseline (soil ≤ 30 %) | 0.4725 | 1.0000 | 0.3193 | −0.917 |
+
+**HEAT_STRESS**
+
+| method | precision | recall | false alarms/day | median delay h |
+|---|---|---|---|---|
+| system ALERT | 1.0000 | 1.0000 | 0.0000 | 0.250 |
+| system WATCH or worse | 0.5556 | 1.0000 | 0.0281 | 0.142 |
+| baseline (air ≥ 35 °C) | 0.3846 | 1.0000 | 0.5333 | 1.192 |
+
+**SENSOR_SUSPECT**
+
+| method | precision | recall | false alarms/day | median delay h |
+|---|---|---|---|---|
+| system ALERT | 1.0000 | 0.4467 | 0.0000 | 0.933 |
+| system WATCH or worse | 0.9776 | 0.8000 | 0.0246 | 0.933 |
+| baseline (status FAULT) | 1.0000 | 0.1333 | 0.0000 | 0.000 |
+
+The baselines also flap: 8.15 SOIL and 9.50 HEAT alerts per detected
+episode, against 1.00 for the system. SENSOR_SUSPECT spikes and sample loss
+are designed to reach WATCH, not ALERT, which is why its ALERT recall is
+lower than its WATCH recall.
+
+**Sensor faults that look like plant problems.** Inside the fault windows
+of two held-out faults (`eval/b5/fault_plant_summary.csv`, speed 60, summed
+over 10 seeds): soil spiking down gave the baseline **141** false SOIL alerts
+and the system **0**, and temperature spiking up gave the baseline **304**
+false HEAT alerts and the system **0**. The system rejects a reading that
+jumps away from the rolling median (Hampel test, `docs/ANALYSIS.md` §4)
+before the plant diagnoses use it; the baseline alerts on every reading.
+
+**Why SOIL_DRYING precision is only 0.4545.** Of its 24 false ALERTs at
+speed 60, 14 start with the true soil at 35.5 % or less
+(`eval/b5/soil_fp_margin.csv`), just above the 30–35 % gray zone. The
+simulated owner waters at about 35 %, so the soil spends a long time just
+above the line we score against. These alerts come early on a real drying
+trend, not from noise. At speeds 10 and 200, precision is 0.6667 and 0.6250.
+
+**Weaknesses** (speed 60, `metrics.csv` per scenario):
+- **Downward soil drift (held out)** gives 10 false SOIL alerts (baseline 41),
+  and SENSOR_SUSPECT does not find it: recall 0.0000. A slow, steady fall
+  looks like real drying.
+- **Climate drift up (held out)** gives 3 false SOIL alerts: the high VPD it
+  causes is read as high water demand.
+- **Slow soil drift and light stuck at night (held out):** SENSOR_SUSPECT
+  recall 0.0000 for both.
+- **Built-in drift is found late:** recall 0.9000, median delay 21.100 h.
+- **Speed matters:** SENSOR_SUSPECT ALERT recall is 0.5267 at speed 10,
+  0.4467 at 60 and 0.3400 at 200.
+- **Everything is simulated**, and the thresholds were fitted to the same
+  simulator (`docs/ANALYSIS.md`, "Fitted to our simulator"; DESIGN.md §8).
+  These numbers say how well the logic
+  matches our model of the plant and its faults, not how it would do on real
+  sensors.
+
+Full tables (per group, per scenario, per speed) and plots:
+`eval/b5/SUMMARY.md`. Reproduce with `sh scripts/eval/b5_docker.sh`.
 
 ## Mechanism D: custom storage (Awwad, SIMULATED)
 
