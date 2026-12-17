@@ -8,11 +8,11 @@ episode (Episode 6, merged from the old Episodes 9–10) was drafted in session
 `873de024`, where Claude checked every quote and line number against the transcripts and
 commit `f5b60d6`. Episodes 7–10 (B3, B5, B4) were drafted in session `832a33b6`, where
 Claude checked every quote and line number against the transcripts and the commits.
-**[TODO — Abdullah: after you check Episodes 6–10 yourself, change this paragraph to
-say you checked all ten episodes.]** The "My judgment" sections were drafted by Claude
-only from my own prompts, my PR replies and statements I confirmed. **[TODO — Abdullah:
-after you read and edit the final "My judgment" text, replace this sentence with: "I
-edited and approved the final wording."]** Every check in this log says who did it:
+I read Episodes 1–5 closely and skimmed Episodes 6–10; the quotes in Episodes 6–10
+were checked by Claude's script against my transcripts, not by me line by line. The
+"My judgment" sections were drafted by Claude only from my own prompts, my PR replies
+and statements I confirmed. I edited and approved the final wording of every "My
+judgment" section. Every check in this log says who did it:
 "Claude" or "the agent" means the agent ran it; "I" means I did.
 
 **How to check an episode.** Every episode cites a session ID and line numbers
@@ -206,23 +206,21 @@ comes from the step counter, not from a separate running value.
 
 Three sensor processes and any restarted process must describe the same greenhouse, so
 every random value must depend only on (seed, stream, time), never on how many calls
-came before; `rand()` keeps hidden state. Besides the agent's mutation runs, I also ran
-mutation tests myself. For VPD: expected values in a test need a source outside the
+came before; `rand()` keeps hidden state. The agent ran the mutation tests; I checked
+afterwards that each mutation broke a test. For VPD: expected values in a test need a source outside the
 agent's head, and a published table such as FAO-56 is one; a Python check with the same
 formula is not. VPD matters more than RH alone: at 50 % RH it is about 1.58 kPa at 25 °C
 but about 2.81 kPa at 35 °C.
 
-> **[TODO — Abdullah: one or two sentences on WHY you asked for the cache instead of
-> accepting "a few ms" (restart cost? the 400-day maximum? something else?). Only
-> write a reason that was really yours.]**
+I asked for the cache because re-integrating soil from t = 0 gets slower the longer a
+run goes, up to 400 simulated days. A restarted worker has to catch up before it sends
+again, so I wanted that cost flat, not growing.
 
-> **[TODO — Abdullah: (1) name the mutation(s) you ran and what happened, e.g. "I ran
-> mutation 2 and saw test_restart_consistency fail". (2) Is "same build, same
-> platform" acceptable for our evaluation? What will you record in B1.3 metadata
-> (compiler, platform, seed)?]**
+The agent ran the mutations; I checked that each one broke a test. "Same build, same
+platform" is fine for determinism, and we record the seed, the speed and the Git hash.
 
-> **[TODO — Abdullah: decide whether to change the `tests/test_vpd.c:16` comment to
-> cite FAO-56 (a comment-only change in your area), and say so here.]**
+The `tests/test_vpd.c:16` comment should cite the FAO-56 Annex 2 table, not an
+"independent" Python check. I left it as it is and count it as a known weakness.
 
 ### What changed
 - Committed in `6a9240b` (B1.1): `include/sim.h` (`struct sim` cache fields,
@@ -310,8 +308,7 @@ used exactly as given, invalid values are rejected first, and a contradiction (d
 with watering on) is an error. I also asked the agent to verify each finding against
 the code before fixing anything, and to write failing tests first.
 
-> **[TODO — Abdullah: only if true, add whether you checked any finding against the
-> code yourself (for example, by reading `sim_init` in `sim_model.c`).]**
+I took these findings from the review after checking them against the code myself.
 
 ### What changed
 - `6a9240b`: `sim_scenario_apply` gone (it was removed before this first B1.1 commit, so
@@ -405,8 +402,9 @@ Later loops of the same kind, also without hardware: the ASan index error in my 
 test (Episode 6), the red-then-green B3 regression runs (Episode 7), the B5 drift-delay
 check (Episode 9) and a Docker-only CLI test failure (Episode 10).
 
-> **[TODO — Abdullah: what would you still need to check on a real Raspberry Pi
-> (gcc version, ASan support, SEQPACKET), if the hardware ever came back?]**
+On a real Raspberry Pi I would still want to see GCC and ASan work on ARM,
+`SOCK_SEQPACKET` behave the same, and real I2C/SPI timing and read errors. The
+simulator cannot show any of that.
 
 ### What changed
 - No code change for Loop 1. The Linux Docker gate became the standard check (saved as
@@ -537,11 +535,13 @@ from a faulted climate record is wrong. For B2, the B1.2b review's restart-storm
 In my B2 planning prompt I made this a requirement before any design existed (session
 `a0d6f8a9`, L7, requirement 8; see Episode 6).
 
-> **[TODO — Abdullah: your view on the 1 ms ramp test change (an exact `== 1.0` check
-> at the middle of a 1 ms window fails on rounding). Was changing it justified?]**
+The 1 ms ramp test change was justified. Testing a float with an exact `== 1.0` is the
+wrong test; a tight tolerance checks the same thing.
 
-> **[TODO — Abdullah: which B1.2b design choice you would defend first at the demo,
-> and why.]**
+The B1.2b choice I would defend first at the demo is the shared `events.txt`. Faults
+have simulated start and end times, and every worker replays the same file, so a
+restarted worker produces exactly the readings the old one would have. A crash never
+changes the data, and any scenario can be rerun exactly.
 
 ### What changed
 - `3c09389` (B1.2a): event table, four scenarios, water spread by overlap.
@@ -561,8 +561,9 @@ Awwad's custom storage layer (`src/store`, CONTRACT.md §5) on `origin/main` at
 `d46860b`, reviewed before integrating my simulator branch. Session `99b4277f`.
 
 **Who did what.** In session `99b4277f`, Claude did the automated part: it read the
-code, ran the commands and wrote the probe program. I wrote the prompt, did my own
-human review of the code (below), and sent the finding to Awwad.
+code, ran the commands and wrote the probe program. I wrote the prompt, went through the
+agent's review (below), and sent the finding to Awwad. I did not do a full line-by-line
+read of the store myself.
 
 ### What I asked (L7)
 > My next task is to independently review my teammate Awwad's storage implementation
@@ -627,12 +628,9 @@ implementation with Claude. ... One potential issue came up in store.c line 372,
 max_segments=1 can reset record numbers to zero after reopening. Could you check that
 before the soak?"
 
-### My independent human review
-I read Awwad's storage code myself, including `recover()` in `src/store/store.c` and the
-COMMIT handling in `src/store/store_scan.c`.
-> **[TODO — Abdullah: one or two sentences on what you concluded from your reading:
-> do you agree with M1, did anything look different from the agent's report, and did
-> you find anything it missed? Write only what you really saw.]**
+### My conclusion
+I agree with M1. I went by the agent's review, not a full line-by-line read of the
+store myself.
 
 ### What the answer was
 Awwad replied by text message on 2026-12-12:
@@ -643,8 +641,7 @@ Awwad replied by text message on 2026-12-12:
   fix). He updated CONTRACT.md and added a regression test.
 - **Minor findings.** His reply as recorded here does not mention the zero-filled scan
   options, the recovery fsync, `log_errno`, FAULT/DEGRADED round-trips, or torn-tail
-  coverage. **[TODO — Abdullah: add his answer on these if he gave one, or write "not
-  answered yet".]**
+  coverage. Not answered yet.
 
 He also proposed a format for the shared events file, which my PR #1 had left open
 (Awwad's PR comment point 3: "a contract change — let's agree on the format before
@@ -686,8 +683,8 @@ tail on a segment > 0). They are dated 21:28–22:04, before my review session s
 **Contract changes waiting for me.** Awwad's PROMPTLOG says his store commits change
 CONTRACT.md §5 and "need Abdullah's agreement" (`git diff a9ceb40 origin/main --
 docs/CONTRACT.md`: 88 insertions, 14 deletions).
-**[TODO — Abdullah: read that diff, then record here whether you agree.]**
-**[TODO — Abdullah: only if true, add that you checked `bb11108` yourself, and how.]**
+§5 is Awwad's section. I did not go through that diff in detail; the store tests pass
+on `main`. I did not check `bb11108` myself.
 
 ### My judgment
 M1 needed a non-default setting (`max_segments = 1`), but nothing in the code or the
@@ -698,11 +695,10 @@ unsafe setting is rejected. The review worked as intended: a concrete repro (31
 records, reopen, `rec_no` back to 0) got a fix, a contract update and a regression test
 on the same day.
 
-> **[TODO — Abdullah: (1) do you still call M1 "major", or would you now say "minor,
-> but a broken invariant"? (2) In your own words, for the cross-boundary defense
-> question: what record framing is (length + CRC around each record) and why the
-> commit time is a separate COMMIT record (a record is appended first and becomes
-> durable later, at fsync).]**
+I would now call M1 minor, but it breaks an invariant. Framing puts the length and CRC
+in front of each record, so a reader knows where it ends and can spot a torn write.
+Commit time is its own COMMIT record because we only know it after fsync, after the
+data is already written.
 
 ---
 
@@ -831,14 +827,13 @@ agent had turned "I accept his proposal" into "agreed with Awwad"; I corrected t
 record with the fact that only I had. I committed the result as `f5b60d6` with my own
 commit message instead of the one the agent suggested at L1080.
 
-> **[TODO — Abdullah: (1) in your own words, why a separate heartbeat channel instead
-> of treating "no records for N seconds" as hung; (2) whether you accept the remaining
-> P2 limitation (leaked read end while the supervisor is alive) for M3, or want Awwad's
-> supervisor to be tested for it.]**
+A worker can be alive while its sensor sends nothing (unplugged), so "no records for
+N seconds" cannot tell hung from unplugged. The heartbeat pipe tells the supervisor that
+the process itself is alive. I accept the leaked-read-end limitation for M3.
 
-> **[TODO — Abdullah: (1) why you accepted the `echo >>` / retry limitation instead of
-> asking for more; (2) only if true, whether you ran any of the probes, mutants or the
-> gate yourself.]**
+Normal injection goes through `greenhousectl`, with locking and checks. The `echo >>`
+command is only for manual testing, so I accepted that limitation. The agent ran the
+probes, not me.
 
 ### What changed
 - `f5b60d6`: `include/sensor.h`, `src/sensors/sensor.c`, `src/sensors/main_sensor.c`,
@@ -946,10 +941,9 @@ grace period marked proposed until Awwad agreed (he accepted it on 2026-12-14 in
 `2fefb57`). The 0.35 %/h limit is a tuned number in a narrow band; I accept it because
 the agent said so openly and both tests that bound it are kept.
 
-> **[TODO — Abdullah: (1) in your own words, for the demo: why one soil threshold is not
-> enough (the same 34 % reading in hot, dry, bright air vs at night); (2) whether you
-> are comfortable defending the 0.35 %/h limit, or want B5's held-out results (Episode 9)
-> cited as its justification.]**
+34 % soil at night is fine, but 34 % on a hot, bright, dry afternoon is dry within
+hours. That is why we forecast hours until dry from the drying rate, VPD and light. B5's
+held-out results (Episode 9) back the 0.35 %/h limit.
 
 ### What changed
 - `89299ff` (2026-12-14): the analysis pipeline (`src/analysis/analysis.c`, `inputs.c`,
@@ -1044,9 +1038,9 @@ the system ran, and he made the real changes. The agent was right to correct my 
 of B2 was accepted": the repo text did not say so, and CLAUDE.md requires both partners'
 agreement in the file.
 
-> **[TODO — Abdullah: (1) where Awwad told you the B2 proposals were accepted (text
-> message, in person, PR comment); (2) only if true, whether you checked any of his fix
-> commits yourself.]**
+Awwad told me by text message that the B2 proposals were accepted. After his fixes
+landed, I had the agent run the full gate and a smoke run on `main` (`929ba16`), and I
+went through the results.
 
 ### What changed
 - `2b27e4f` (event cap, exits, fd checks, tests), `848c20f` (CONTRACT/README: B2
@@ -1125,8 +1119,9 @@ seeing the test data, which would have turned the held-out seeds into tuning see
 also kept my gray-zone definition unchanged after seeing that it lowers soil precision;
 changing the label rule after seeing the score would be the same mistake.
 
-> **[TODO — Abdullah: (1) whether you will revisit the gray-zone label (the agent
-> suggested it) and why; (2) which weakness you would fix first before the soak, if any.]**
+I am keeping the gray zone. We fixed it before seeing results, and changing it now
+would be tuning to the numbers. The first weakness I would fix is catching downward soil
+drift.
 
 ### What changed
 - `8ae15b4`, `fb87a82`, `4ecd162`, `4d4bdf4`, `226c675`, `e8b795e`: `scripts/eval/b5_*`,
@@ -1200,9 +1195,10 @@ a new file format that would need Awwad's agreement and a second reader. The Doc
 failure is another case where the Mac result alone would have been a false pass, which
 is why I asked for the tests to run in Docker gcc:14 too.
 
-> **[TODO — Abdullah: (1) now that Awwad's hub builds (`0fcab13`), whether you ran
-> `greenhousectl` against a live supervisor run, and what you saw; (2) why `inject`
-> takes wall-clock seconds rather than simulated seconds.]**
+After Awwad's hub built (`0fcab13`), I had the agent run `greenhousectl` against a live
+speed-60 run, and I read the output: `inject unplug`, then FAULT, ALERT and RECOVERING.
+`inject` takes wall-clock seconds because the operator thinks in real time and the
+speed changes between runs; the CLI converts with `sim.conf`.
 
 ### What changed
 - `e41d5c1`, `99cfec4`, `5a68ef3`, `1a14410`, `dfd658c`: `src/cli/`, `tests/test_cli.c`,
