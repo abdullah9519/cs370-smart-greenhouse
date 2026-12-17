@@ -270,4 +270,6 @@ dir, status file or log missing; status or heartbeat stale; hub pid gone;
 - B4: the operator CLI `greenhousectl` (status, history, alerts, inject,
   heartbeat).
 - B5: the detection-accuracy evaluation (`EVALUATION.md`).
-- Not yet run: the 48-hour soak.
+- Soak: one speed-1 SIMULATED soak ran 6.7 h and ended because the host
+  rebooted. The spec's 48-hour requirement is **not met**. See
+  `EVALUATION.md`, "Soak test".
