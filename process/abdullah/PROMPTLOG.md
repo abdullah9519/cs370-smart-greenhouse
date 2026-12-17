@@ -37,10 +37,11 @@ grows at the end, so the line numbers cited here stay valid when it is copied in
 | B1.3 | `299d7a16-….jsonl` | `gh_simgen` dataset generator with independent ground truth (`0c29213`) |
 | B3 build | `5f4fa271-….jsonl` | B3 plan and analysis pipeline (L7–L1397), review fixes (L1401–L2813), integration with Awwad's hub (L2825–L3204), Awwad's B2 findings and PR #5 (L3216–L4043) |
 | B3 review | `c5d79334-….jsonl` | Fresh-context adversarial review of the uncommitted B3 code |
-| B5 and docs | `d2c6e3da-….jsonl` | **Not copied yet.** B2-review doc fixes on `abdullah-b3`, the `sim.h` comment commit, B5 evaluation (L492–L1215), CONTRACT epoch-lead fix (L1219), the transcript commit `1dd6294` (L1273) |
-| DESIGN.md | `1ba5d5d2-….jsonl` | **Not copied yet.** DESIGN.md (`4af827e`, `ad0db30`, `daee598`) |
-| B4 build | `d3287199-….jsonl` | **Not copied yet.** `greenhousectl` CLI (`e41d5c1` … `dfd658c`) |
-| Process docs 4 | `832a33b6-….jsonl` | **Not copied yet.** This update (Episodes 7–10, merging older episodes) |
+| B5 and docs | `d2c6e3da-….jsonl` | Copied in `26d58f1` (one third-party email redacted, see `REDACTIONS.md`). B2-review doc fixes on `abdullah-b3`, the `sim.h` comment commit, B5 evaluation (L492–L1215), CONTRACT epoch-lead fix (L1219), the transcript commit `1dd6294` (L1273) |
+| DESIGN.md | `1ba5d5d2-….jsonl` | Copied in `26d58f1`. DESIGN.md (`4af827e`, `ad0db30`, `daee598`) |
+| B4 build | `d3287199-….jsonl` | Copied in `26d58f1`. `greenhousectl` CLI (`e41d5c1` … `dfd658c`) |
+| Process docs 4 | `832a33b6-….jsonl` | Copied in `26d58f1`. This update (Episodes 7–10, merging older episodes) |
+| Gate and smoke run | `69e87d70-….jsonl` | Copied in `26d58f1`. Full gate and a speed-60 SIMULATED smoke run on `main` at `929ba16` in Docker gcc:14; the evidence is in `eval/smoke-929ba16/` |
 
 **Transcript completeness (checked by Claude on 2026-12-13 with `cmp`).** Each saved
 copy was compared with its live original in `~/.claude/projects/`. The original of
